@@ -115,6 +115,7 @@ def test_all_confirmed_launches_edit_until_closing(client, launch_setup, kind, f
     headers, person, _, _ = launch_setup
     batch = client.post("/api/demo/launches", headers=headers,
                         json={"kind": kind, "competency": "2025-03"}).json()
+    assert batch["confirmed_editing_supported"] is True
     path = f"/api/demo/launches/{batch['id']}"
 
     def save(amount):

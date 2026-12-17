@@ -74,6 +74,17 @@ if ($listener) {
 try {
     $health = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 5
     Write-Host "Saude da API: $($health.status)" -ForegroundColor Green
+    $apiVersion = [string]$health.version
+    if (-not $apiVersion) {
+        $apiVersion = (Invoke-RestMethod -Uri "http://127.0.0.1:8000/openapi.json" -TimeoutSec 5).info.version
+    }
+    Write-Host "Versao da API em execucao: $apiVersion"
+    Write-Host "Correcao de lancamentos confirmados declarada: $($health.capabilities.confirmed_launch_editing -eq $true)"
+    $sourceVersion = Select-String -LiteralPath (Join-Path $Root "backend\app\main.py") -Pattern '\bversion\s*=\s*"([^"\r\n]+)"' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($sourceVersion -and $apiVersion -ne $sourceVersion.Matches[0].Groups[1].Value) {
+        $hasCriticalFailure = $true
+        Write-Host "ATENCAO: a API em execucao nao corresponde aos arquivos instalados. Atualizacao nao validada." -ForegroundColor Red
+    }
 } catch {
     $hasCriticalFailure = $true
     Write-Host "Saude da API: indisponivel" -ForegroundColor Red

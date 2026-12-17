@@ -6,7 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.router import api_router
 from app.core.config import settings
 
-app = FastAPI(title=settings.app_name, version="1.2.3")
+app = FastAPI(title=settings.app_name, version="1.2.4")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -53,5 +53,6 @@ def database_error_handler(_: Request, __: SQLAlchemyError) -> JSONResponse:
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def health() -> dict:
+    return {"status": "ok", "version": app.version,
+            "capabilities": {"confirmed_launch_editing": True}}

@@ -27,6 +27,7 @@ type LaunchBatch = {
   kind: LaunchKind;
   status: "PENDING" | "CONFIRMED";
   competency_closed?: boolean;
+  confirmed_editing_supported?: boolean;
   filters: Record<string, string>;
   total: number;
   filled_count: number;
@@ -46,6 +47,11 @@ const labels: Record<LaunchKind, { title: string; detail: string }> = {
 };
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const currentCompetency = new Date().toISOString().slice(0, 7);
+const serverUpdateMessage = "O servidor conectado não oferece suporte à correção de lançamentos confirmados. Atualize o servidor Nexo no endereço configurado no aplicativo; atualizar apenas o cliente não resolve. Nenhuma correção foi salva.";
+function supportsConfirmedEditing(batch: LaunchBatch) {
+  // 1.2.2/1.2.3 already support this operation and expose the closing flag.
+  return batch.confirmed_editing_supported !== false && (batch.confirmed_editing_supported === true || typeof batch.competency_closed === "boolean");
+}
 
 export function LaunchesPage({ token, user }: { token: string; user: User }) {
   const { selectedCompany } = useDemoScope();
@@ -65,6 +71,12 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
   const [success, setSuccess] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const dirty = useRef(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  function setDirty(value: boolean) {
+    dirty.current = value;
+    setHasUnsavedChanges(value);
+    if (value) setSuccess("");
+  }
   const editVersion = useRef(0);
   const saveInFlight = useRef<Promise<LaunchBatch | null> | null>(null);
   const [fixedBasket, setFixedBasket] = useState("");
@@ -97,7 +109,7 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
 
   useEffect(() => {
     setActive(null);
-    dirty.current = false;
+    setDirty(false);
     setConfirmOpen(false);
     setFixedBasket("");
     void loadBatches();
@@ -124,7 +136,7 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
       setActive(batch);
       setBatches(current => [batch, ...current.filter(item => item.id !== batch.id)]);
       setQuery("");
-      dirty.current = false;
+      setDirty(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível abrir o lançamento.");
     } finally {
@@ -133,7 +145,7 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
   }
 
   function patchEmployee(employmentId: number, patch: Partial<LaunchEmployee>) {
-    dirty.current = true;
+    setDirty(true);
     editVersion.current += 1;
     setActive(current => current ? {
       ...current,
@@ -170,7 +182,7 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
       if (scopeRef.current !== scope) return;
       setActive(saved);
       setBatches(current => [saved, ...current.filter(item => item.id !== saved.id)]);
-      dirty.current = false;
+      setDirty(false);
       setImportPreview(null);
       setSuccess(saved.status === "CONFIRMED" ? "Correções importadas e atualizadas no Custo/Folha e na Auditoria." : "Linhas válidas importadas e salvas como rascunho. Confira antes de confirmar.");
     } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível salvar a importação."); }
@@ -178,7 +190,7 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
   }
 
   function patchFilter(name: string, value: string) {
-    dirty.current = true;
+    setDirty(true);
     editVersion.current += 1;
     setActive(current => current ? { ...current, filters: { ...current.filters, [name]: value } } : current);
   }
@@ -191,6 +203,7 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
     }
     const snapshot = activeRef.current;
     if (!snapshot) return snapshot;
+    if (snapshot.status === "CONFIRMED" && !supportsConfirmedEditing(snapshot)) { setError(serverUpdateMessage); return null; }
     if (snapshot.competency_closed) { setError("Competência fechada. Reabra o mês em Fechamento para editar."); return null; }
     if (snapshot.employees.some(item => item.amount_error)) {
       setError("Corrija os valores destacados. Use reais com até duas casas decimais, por exemplo 1.250,50.");
@@ -212,7 +225,7 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
       if (scopeRef.current !== scope || activeRef.current?.id !== snapshot.id) return null;
       if (editVersion.current === version) {
         setActive(saved);
-        dirty.current = false;
+        setDirty(false);
       } else {
         // Keep edits typed during the request, but carry forward the new server revision.
         setActive(current => current ? { ...current, updated_at: saved.updated_at } : null);
@@ -221,7 +234,13 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
       if (showMessage) setSuccess(saved.status === "CONFIRMED" ? "Correção salva e atualizada no Custo/Folha e na Auditoria." : "Rascunho salvo. Você pode continuar depois.");
       return saved;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível salvar o rascunho.");
+      const message = err instanceof Error ? err.message : "Não foi possível salvar o rascunho.";
+      if (message.includes("Lançamento já confirmado e bloqueado para edição")) {
+        if (scopeRef.current === scope && activeRef.current?.id === snapshot.id) {
+          setActive(current => current ? { ...current, confirmed_editing_supported: false } : null);
+          setError(serverUpdateMessage + " Os valores digitados continuam na tela para conferência.");
+        }
+      } else setError(message);
       return null;
     } finally {
       setSaving(false);
@@ -270,13 +289,14 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
   });
   const draftTotal = (active?.employees ?? []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
   const draftCount = (active?.employees ?? []).filter(item => Number(item.amount) > 0).length;
-  const editable = user.role === "ADMIN" && Boolean(active) && !active?.competency_closed;
+  const compatible = !active || active.status !== "CONFIRMED" || supportsConfirmedEditing(active);
+  const editable = user.role === "ADMIN" && Boolean(active) && compatible && !active?.competency_closed;
 
   function distributeBasket() {
     const amount = parseLaunchAmount(fixedBasket);
     if (amount === null || !visible.length) return;
     const ids = new Set(visible.map(item => item.employment_id));
-    dirty.current = true;
+    setDirty(true);
     editVersion.current += 1;
     setActive(current => current ? { ...current, employees: current.employees.map(item => ids.has(item.employment_id)
       ? { ...item, amount, amount_text: undefined, amount_error: false } : item) } : null);
@@ -335,9 +355,9 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
       {active.status === "PENDING" && editable && <div className="launch-actions"><span>{saving ? "Salvando…" : "Os valores são salvos como rascunho ao sair do campo."}</span><button className="secondary" type="button" onClick={() => void saveDraft()} disabled={saving}>Salvar e continuar depois</button><button className="primary" type="button" onClick={() => setConfirmOpen(true)} disabled={saving || draftCount === 0}>Revisar e confirmar</button></div>}
       {active.status === "PENDING" && user.role !== "ADMIN" && <p className="note">Consulta do rascunho. Somente administradores podem alterar ou confirmar valores.</p>}
       {active.status === "CONFIRMED" && editable && <div className="launch-actions"><span>{saving ? "Salvando correção…" : "Correções são salvas ao sair do campo."}</span><button className="secondary" type="button" onClick={() => void saveDraft()} disabled={saving || importing}>Salvar correções</button></div>}
-      {active.status === "CONFIRMED" && <p className="feedback success">{active.competency_closed ? "Competência fechada. Reabra o mês em Fechamento para corrigir os lançamentos." : "Confirmado no Custo/Folha. Você pode corrigir os valores enquanto o mês estiver aberto; as alterações substituem os valores anteriores e ficam na Auditoria."}</p>}
+      {active.status === "CONFIRMED" && <p className={`feedback ${!compatible ? "error" : hasUnsavedChanges ? "note" : "success"}`}>{!compatible ? serverUpdateMessage : active.competency_closed ? "Competência fechada. Reabra o mês em Fechamento para corrigir os lançamentos." : hasUnsavedChanges ? "Alterações ainda não salvas no servidor. O total exibido é uma prévia; aguarde a confirmação do salvamento." : "Confirmado no Custo/Folha. Você pode corrigir os valores enquanto o mês estiver aberto; as alterações substituem os valores anteriores e ficam na Auditoria."}</p>}
     </div>}
 
-    {confirmOpen && active && <div className="modal-backdrop" onClick={() => setConfirmOpen(false)}><div className="modal-card" onClick={event => event.stopPropagation()}><span className="eyebrow">Conferência final</span><h2>Confirmar {labels[active.kind].title}?</h2><p>Serão enviados <strong>{draftCount} valores</strong>, totalizando <strong>{currency.format(draftTotal)}</strong>, para o Custo/Folha de {active.competency}.</p><p className="note">Após confirmar, será possível corrigir os valores sem duplicá-los, enquanto o mês estiver aberto em Fechamento.</p><div className="modal-actions"><button className="secondary" type="button" onClick={() => setConfirmOpen(false)}>Voltar e revisar</button><button className="primary" type="button" onClick={() => void confirmLaunch()} disabled={saving}>Confirmar lançamento</button></div></div></div>}
+    {confirmOpen && active && <div className="modal-backdrop" onClick={() => setConfirmOpen(false)}><div className="modal-card" onClick={event => event.stopPropagation()}><span className="eyebrow">Conferência final</span><h2>Confirmar {labels[active.kind].title}?</h2><p>Serão enviados <strong>{draftCount} valores</strong>, totalizando <strong>{currency.format(draftTotal)}</strong>, para o Custo/Folha de {active.competency}.</p><p className="note">{supportsConfirmedEditing(active) ? "Após confirmar, será possível corrigir os valores sem duplicá-los, enquanto o mês estiver aberto em Fechamento." : "Este servidor não informa suporte à edição após confirmar. Atualize o servidor antes de confirmar este lote."}</p><div className="modal-actions"><button className="secondary" type="button" onClick={() => setConfirmOpen(false)}>Voltar e revisar</button><button className="primary" type="button" onClick={() => void confirmLaunch()} disabled={saving}>Confirmar lançamento</button></div></div></div>}
   </section>;
 }

@@ -467,6 +467,7 @@ function localLaunchResponse(state: DemoState, batch: DemoLaunchBatch) {
   return {
     ...batch,
     competency_closed: isCompetencyClosed(state, batch.company_id, batch.competency),
+    confirmed_editing_supported: true,
     total: roundMoney(batch.items.reduce((sum, item) => sum + item.amount, 0)),
     filled_count: batch.items.filter(item => item.amount > 0).length,
     eligible_count: eligible.length,

@@ -1626,6 +1626,7 @@ def launch_response(db: DbSession, batch: LaunchBatch) -> dict[str, Any]:
         valid_mei_contract_ids(db, batch.company_id, batch.competency),
     )
     response["competency_closed"] = is_competency_closed(db, batch.company_id, batch.competency)
+    response["confirmed_editing_supported"] = True
     return response
 
 

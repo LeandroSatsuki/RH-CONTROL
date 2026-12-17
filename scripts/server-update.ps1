@@ -12,6 +12,8 @@ $Python = Join-Path $TargetBackend ".venv\Scripts\python.exe"
 $Logs = Join-Path $InstallRoot "logs"
 $InstallLog = Join-Path $Logs "install.log"
 $BootstrapLog = Join-Path $env:TEMP "Nexo-server-install.log"
+$ExpectedApiVersion = ""
+$ObservedApiVersion = "nao informada"
 
 New-Item -ItemType Directory -Path $Logs -Force | Out-Null
 Start-Transcript -Path $BootstrapLog -Append | Out-Null
@@ -42,6 +44,9 @@ function Test-ApiReady {
     try {
         $health = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 2
         if ($health.status -ne "ok") { return $false }
+        $script:ObservedApiVersion = [string]$health.version
+        if (-not $ExpectedApiVersion -or $health.version -ne $ExpectedApiVersion -or
+            $health.capabilities.confirmed_launch_editing -ne $true) { return $false }
         Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/setup/status" -TimeoutSec 2 | Out-Null
         return $true
     } catch {
@@ -77,7 +82,7 @@ function Get-PortDiagnostic {
     $listener = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $listener) { return "Nenhum processo ouvindo na porta 8000." }
     $process = Get-CimInstance Win32_Process -Filter "ProcessId = $($listener.OwningProcess)" -ErrorAction SilentlyContinue
-    return "Porta 8000: PID $($listener.OwningProcess). Executavel: $($process.ExecutablePath). Comando: $($process.CommandLine)"
+    return "API esperada: $ExpectedApiVersion; recebida: $ObservedApiVersion. Porta 8000: PID $($listener.OwningProcess). Executavel: $($process.ExecutablePath). Comando: $($process.CommandLine)"
 }
 
 function Import-NexoEnv([string]$Path) {
@@ -96,6 +101,10 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 if (-not (Test-Path $SourceBackend)) { throw "Backend nao encontrado no pacote de atualizacao." }
 if (-not (Test-Path $Python)) { throw "Servidor Nexo nao instalado em $InstallRoot" }
 if (-not (Test-Path $SourceScripts)) { throw "Scripts de atualizacao nao encontrados no pacote." }
+$versionLine = Select-String -LiteralPath (Join-Path $SourceBackend "app\main.py") -Pattern '\bversion\s*=\s*"([^"\r\n]+)"' | Select-Object -First 1
+if (-not $versionLine) { throw "Nao foi possivel identificar a versao esperada do servidor. Atualizacao cancelada." }
+$ExpectedApiVersion = $versionLine.Matches[0].Groups[1].Value
+Write-Host "Versao esperada da API: $ExpectedApiVersion"
 
 Write-Host "Gerando backup obrigatorio antes da atualizacao..." -ForegroundColor Cyan
 Import-NexoEnv (Join-Path $InstallRoot ".env")
