@@ -453,6 +453,14 @@ function localLaunchEligible(
   return true;
 }
 
+function currentLocalMeiContracts(state: DemoState, employee: DemoEmployee) {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return normalizeText(employee.employment_type.name) === "mei" ? state.meiContracts.filter(item =>
+    item.employee_id === employee.id && item.company_id === employee.company_id && item.status === "Ativo" &&
+    item.signed_at && !item.terminated_on && item.start_date <= today && item.end_date >= today) : [];
+}
+
 function localLaunchResponse(state: DemoState, batch: DemoLaunchBatch) {
   const stored = new Map(batch.items.map(item => [item.employment_id, item]));
   const eligible = state.employees.filter(item => item.company_id === batch.company_id && ((batch.status === "CONFIRMED" && stored.has(item.id)) || localLaunchEligible(state, item, batch.kind, batch.competency)));
@@ -1857,6 +1865,13 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
     return item as T;
   }
 
+  const deactivationCheck = route.match(/^\/employees\/(\d+)\/deactivation-check$/);
+  if (deactivationCheck && method === "GET") {
+    const item = scopeEmployees(state, companyId).find(employee => employee.id === Number(deactivationCheck[1]));
+    if (!item) throw new Error("Vínculo não encontrado");
+    return { contracts: currentLocalMeiContracts(state, item).map(contract => ({ id: contract.id, start_date: contract.start_date, end_date: contract.end_date })) } as T;
+  }
+
   if (route.startsWith("/employees/") && method === "PATCH") {
     assertAdmin(token);
     const employmentId = Number(route.split("/")[2]);
@@ -1865,6 +1880,32 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
       ? state.employees.find(employee => employee.id === employmentId)
       : state.employees.find(employee => employee.id === employmentId && employee.company_id === companyId);
     if (!item) throw new Error("Vínculo não encontrado");
+    if (payload.status === "INACTIVE" && item.status !== "INACTIVE" && normalizeText(item.employment_type.name) === "mei") {
+      const contracts = currentLocalMeiContracts(state, item);
+      const ids: number[] = payload.mei_contract_ids ?? [];
+      if (contracts.length && (!["keep", "terminate"].includes(payload.mei_contract_action) || ids.length !== contracts.length || contracts.some(contract => !ids.includes(contract.id)))) throw new Error("Este MEI possui contrato vigente. Confira a desativação e escolha manter ou rescindir o contrato.");
+      if (payload.mei_contract_action === "terminate") {
+        if (!contracts.length) throw new Error("Os contratos vigentes mudaram. Reabra a confirmação da desativação.");
+        const end = String(payload.mei_terminated_on ?? "");
+        const now = new Date();
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        if (!end || end > today || contracts.some(contract => end < contract.start_date || end > contract.end_date)) throw new Error("Informe uma data de rescisão dentro da vigência de todos os contratos e não posterior a hoje.");
+        if (isCompetencyClosed(state, item.company_id, end.slice(0, 7))) throw new Error("Competência da rescisão fechada. Reabra o mês em Fechamento antes de rescindir.");
+        const attachment = String(payload.mei_attachment_data_url ?? "");
+        const name = String(payload.mei_attachment_name ?? "");
+        if (!name || name.length > 240 || !/^data:(application\/pdf|image\/png|image\/jpeg);base64,/.test(attachment) || attachment.length > 14_000_000) throw new Error("Anexe o distrato em PDF, PNG ou JPEG, até 10 MB.");
+        for (const contract of contracts) {
+          contract.status = "Distratado";
+          contract.terminated_on = end;
+          contract.termination_attachment_name = name;
+          contract.termination_attachment_data_url = attachment;
+          appendAudit(state, { company_id: item.company_id, module: "Contratos MEI", action: "Distrato por inativação", employee_name: item.employee.full_name,
+            performed_by: currentUser.full_name, performed_role: currentUser.role, details: `Contrato #${contract.id} | rescisão ${end} | ${name} | histórico e custos preservados` });
+        }
+      }
+      appendAudit(state, { company_id: item.company_id, module: "Colaboradores", action: "MEI inativado", employee_name: item.employee.full_name,
+        performed_by: currentUser.full_name, performed_role: currentUser.role, details: `Contratos vigentes: ${contracts.length} | decisão: ${payload.mei_contract_action ?? "sem contrato vigente"}` });
+    }
     const previousCompanyId = item.company_id;
     const previousCenterId = item.result_center.id;
     const targetCompanyId = Number(payload.company_id ?? item.company_id);

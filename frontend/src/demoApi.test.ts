@@ -16,6 +16,37 @@ beforeEach(() => {
 });
 
 describe("modo local multiempresa", () => {
+  it("avisa ao inativar MEI e rescinde sem apagar o custo do mês", async () => {
+    const types = await demoApi<EmploymentType[]>("/employment-types?company_id=1", {}, adminToken);
+    const centers = await demoApi<ResultCenter[]>("/result-centers?company_id=1", {}, adminToken);
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const month = today.slice(0, 7);
+    const person = await demoApi<DemoEmployee>("/employees?company_id=1", { method: "POST", body: JSON.stringify({
+      full_name: "MEI DISTRATO", cpf: "52998224725", employee_code: "ADM-DISTRATO", admission_date: `${month}-01`,
+      job_title: "PROMOTOR", employment_type_id: types.find(item => item.name === "MEI")!.id,
+      result_center_id: centers[0].id, salary_base: 1000, benefits: [], pix_key_type: "CPF", pix_key: "52998224725"
+    }) }, adminToken);
+    const contract = await demoApi<any>("/demo/mei-contracts?company_id=1", { method: "POST", body: JSON.stringify({ employee_id: person.id, start_date: `${month}-01` }) }, adminToken);
+    await demoApi(`/demo/mei-contracts/${contract.id}/sign?company_id=1`, { method: "PATCH", body: JSON.stringify({ attachment_name: "assinado.pdf", attachment_data_url: "data:application/pdf;base64,AA==" }) }, adminToken);
+    const path = `/employees/${person.id}?company_id=1`;
+    const check = await demoApi<any>(`/employees/${person.id}/deactivation-check?company_id=1`, {}, adminToken);
+    expect(check.contracts.map((item: any) => item.id)).toEqual([contract.id]);
+    await expect(demoApi(path, { method: "PATCH", body: JSON.stringify({ status: "INACTIVE" }) }, adminToken)).rejects.toThrow("contrato vigente");
+    const batch = await demoApi<any>("/demo/launches?company_id=1", { method: "POST", body: JSON.stringify({ kind: "MEI", competency: month }) }, adminToken);
+    await demoApi(`/demo/launches/${batch.id}?company_id=1`, { method: "PATCH", body: JSON.stringify({ items: [{ employment_id: person.id, amount: 1000 }] }) }, adminToken);
+    await demoApi(`/demo/launches/${batch.id}/confirm?company_id=1`, { method: "POST" }, adminToken);
+    const payrollPath = `/demo/payroll?company_id=1&competency=${month}`;
+    const before = await demoApi<PayrollRow[]>(payrollPath, {}, adminToken);
+    const result = await demoApi<DemoEmployee>(path, { method: "PATCH", body: JSON.stringify({ status: "INACTIVE",
+      mei_contract_action: "terminate", mei_contract_ids: [contract.id], mei_terminated_on: today,
+      mei_attachment_name: "distrato.pdf", mei_attachment_data_url: "data:application/pdf;base64,AA==" }) }, adminToken);
+    expect(result.status).toBe("INACTIVE");
+    expect(await demoApi(payrollPath, {}, adminToken)).toEqual(before);
+    const contracts = await demoApi<any[]>("/demo/mei-contracts?company_id=1", {}, adminToken);
+    expect(contracts.find(item => item.id === contract.id)).toMatchObject({ status: "Distratado", terminated_on: today, attachment_name: "assinado.pdf" });
+  }, 15000);
+
   it.each([
     ["FREELANCER", "freelancer_extra"], ["BONUS", "bonus"],
     ["COST_AID", "cost_aid"], ["LODGING", "lodging"], ["BASIC_BASKET", "basic_basket"]

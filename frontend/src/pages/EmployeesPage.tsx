@@ -4,6 +4,7 @@ import { downloadExcel, readFirstExcelSheet } from "../excel";
 import { useDemoScope } from "../context/DemoScope";
 import { Empty, ErrorMessage, SuccessMessage } from "../components/Feedback";
 import { DeleteConfirmationModal } from "../components/DeleteConfirmationModal";
+import { MeiDeactivationModal, DeactivationContract, MeiDeactivationDecision } from "../components/MeiDeactivationModal";
 import { EmployeeImportReport } from "../components/EmployeeImportReport";
 import { DemoEmployee, DemoSettings } from "../mocks/demoTypes";
 import { demoSettings } from "../mocks/demoData";
@@ -740,6 +741,8 @@ function EmployeeDrawer({
   const [deleteError, setDeleteError] = useState("");
   const [transitionOpen, setTransitionOpen] = useState(false);
   const [employmentHistory, setEmploymentHistory] = useState<DemoEmployee[]>([employee]);
+  const [deactivationContracts, setDeactivationContracts] = useState<DeactivationContract[] | null>(null);
+  const [deactivationError, setDeactivationError] = useState("");
   const history = [...(employee.salary_history ?? [])].sort((a, b) => salaryHistoryDate(b).localeCompare(salaryHistoryDate(a)));
   const estimatedCost = (employee.salary_base + Number(employee.gratification ?? 0)) * (employee.employment_type.has_charges ? 1.72 : 1.18);
   const salaryChanged = Number(draft.salary_base || 0) !== Number(employee.salary_base || 0);
@@ -835,17 +838,23 @@ function EmployeeDrawer({
     }
   }
 
-  async function inactivateEmployee() {
+  async function inactivateEmployee(decision?: MeiDeactivationDecision) {
     if (user.role !== "ADMIN") return onAction("Seu perfil possui acesso somente para consulta.");
     setSaving(true);
     setError("");
     try {
+      if (employee.status !== "INACTIVE" && normalizeText(employee.employment_type.name) === "mei" && !decision) {
+        const check = await api<{ contracts: DeactivationContract[] }>(`/employees/${employee.id}/deactivation-check?company_id=${employee.company_id}`, {}, token);
+        if (check.contracts.length) { setDeactivationError(""); setDeactivationContracts(check.contracts); return; }
+      }
       const updated = await api<DemoEmployee>(`/employees/${employee.id}?company_id=${employee.company_id}`, {
         method: "PATCH",
-        body: JSON.stringify({ status: employee.status === "INACTIVE" ? "ACTIVE" : "INACTIVE" })
+        body: JSON.stringify({ status: employee.status === "INACTIVE" ? "ACTIVE" : "INACTIVE", ...decision })
       }, token);
+      setDeactivationContracts(null);
       onSaved(updated);
     } catch (err) {
+      if (decision) setDeactivationError(err instanceof Error ? err.message : "Não foi possível concluir a desativação.");
       setError(err instanceof Error ? err.message : "Erro ao alterar status do colaborador.");
     } finally {
       setSaving(false);
@@ -891,6 +900,8 @@ function EmployeeDrawer({
         <button className="danger" onClick={() => { setDeleteError(""); setDeleteOpen(true); }} disabled={saving}>Excluir</button>
       </> : <button className="secondary" onClick={() => onAction("Seu perfil possui acesso somente para consulta.")}>Solicitar alteração</button>}
     </div>
+    {deactivationContracts && <MeiDeactivationModal name={employee.employee.full_name} contracts={deactivationContracts}
+      busy={saving} error={deactivationError} onCancel={() => setDeactivationContracts(null)} onConfirm={decision => void inactivateEmployee(decision)} />}
     {deleteOpen && <DeleteConfirmationModal
       title="Excluir colaborador"
       itemName={employee.employee.full_name}

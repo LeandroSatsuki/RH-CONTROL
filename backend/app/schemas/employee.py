@@ -128,6 +128,11 @@ class SalaryHistoryCreate(BaseModel):
 
 
 class EmployeeUpdate(BaseModel):
+    mei_contract_action: str | None = Field(default=None, pattern="^(keep|terminate)$")
+    mei_contract_ids: list[int] | None = None
+    mei_terminated_on: date | None = None
+    mei_attachment_name: str | None = Field(default=None, max_length=240)
+    mei_attachment_data_url: str | None = Field(default=None, max_length=14_000_000)
     family_allowance_eligible: bool | None = None
     company_id: int | None = None
     full_name: str | None = Field(default=None, min_length=3, max_length=180)

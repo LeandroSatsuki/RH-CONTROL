@@ -22,6 +22,7 @@ from app.models.monthly_closing import MonthlyClosing
 from app.models.result_center import ResultCenter
 from app.models.system_setting import SystemSetting
 from app.services.competency import departure_map, effective_end, active_in_period as period_active
+from app.services.mei_deactivation import current_mei_contracts
 from app.schemas.employee import EmployeeCreate, EmployeeUpdate, EmploymentRead, EmploymentTransitionCreate, SalaryHistoryCreate
 
 router = APIRouter()
@@ -294,12 +295,25 @@ def create_employee(
     )
 
 
+@router.get("/{employment_id}/deactivation-check")
+def deactivation_check(employment_id: int, db: DbSession, _: CurrentUser, company_id: int = 1):
+    query = employment_query().where(Employment.id == employment_id)
+    if company_id:
+        query = query.where(Employment.company_id == company_id)
+    employment = db.scalar(query)
+    if not employment:
+        raise HTTPException(status_code=404, detail="Vínculo não encontrado")
+    contracts = current_mei_contracts(db, employment.id, employment.company_id) if employment.employment_type.name.strip().upper() == "MEI" else []
+    return {"contracts": [{"id": item.id, "start_date": item.start_date.isoformat(),
+                           "end_date": item.end_date.isoformat()} for item in contracts]}
+
+
 @router.patch("/{employment_id}", response_model=EmploymentRead)
 def update_employee(
     employment_id: int,
     payload: EmployeeUpdate,
     db: DbSession,
-    _: AdminUser,
+    user: AdminUser,
     company_id: int = 1,
 ) -> Employment:
     query = employment_query().where(Employment.id == employment_id)
@@ -310,6 +324,37 @@ def update_employee(
         raise HTTPException(status_code=404, detail="Vínculo não encontrado")
 
     data = payload.model_dump(exclude_unset=True)
+    contract_action = data.pop("mei_contract_action", None)
+    contract_ids = data.pop("mei_contract_ids", None)
+    terminated_on = data.pop("mei_terminated_on", None)
+    attachment_name = data.pop("mei_attachment_name", None)
+    attachment = data.pop("mei_attachment_data_url", None)
+    deactivating = data.get("status") == EmploymentStatus.INACTIVE and employment.status != EmploymentStatus.INACTIVE
+    if deactivating and employment.employment_type.name.strip().upper() == "MEI":
+        contracts = current_mei_contracts(db, employment.id, employment.company_id, lock=True)
+        if contracts and (not contract_action or set(contract_ids or []) != {item.id for item in contracts}):
+            raise HTTPException(status_code=409, detail="Este MEI possui contrato vigente. Confira a desativação e escolha manter ou rescindir o contrato.")
+        if contract_action == "terminate":
+            if not contracts:
+                raise HTTPException(status_code=409, detail="Os contratos vigentes mudaram. Reabra a confirmação da desativação.")
+            if not terminated_on or any(not item.start_date <= terminated_on <= min(item.end_date, date.today()) for item in contracts):
+                raise HTTPException(status_code=422, detail="Informe uma data de rescisão dentro da vigência de todos os contratos e não posterior a hoje.")
+            if db.scalar(select(MonthlyClosing.id).where(MonthlyClosing.company_id == employment.company_id,
+                    MonthlyClosing.competency == terminated_on.strftime("%Y-%m"), MonthlyClosing.status == "CLOSED")):
+                raise HTTPException(status_code=409, detail="Competência da rescisão fechada. Reabra o mês em Fechamento antes de rescindir.")
+            if (not attachment_name or not attachment or not attachment.startswith(("data:application/pdf;base64,", "data:image/png;base64,", "data:image/jpeg;base64,"))):
+                raise HTTPException(status_code=422, detail="Anexe o distrato em PDF, PNG ou JPEG, até 10 MB.")
+            for contract in contracts:
+                contract.status = "Distratado"
+                contract.terminated_on = terminated_on
+                contract.termination_attachment_name = attachment_name
+                contract.termination_attachment_data_url = attachment
+                db.add(AuditEntry(company_id=employment.company_id, module="Contratos MEI", action="Distrato por inativação",
+                    employee_name=employment.employee.full_name, performed_by=user.full_name, performed_role=user.role.value,
+                    details=f"Contrato #{contract.id} | rescisão {terminated_on.isoformat()} | {attachment_name} | histórico e custos preservados"))
+        db.add(AuditEntry(company_id=employment.company_id, module="Colaboradores", action="MEI inativado",
+            employee_name=employment.employee.full_name, performed_by=user.full_name, performed_role=user.role.value,
+            details=f"Contratos vigentes: {len(contracts)} | decisão: {contract_action or 'sem contrato vigente'}"))
     full_name = data.pop("full_name", None)
     salary_mode = data.pop("salary_mode", None)
     target_company_id = data.pop("company_id", employment.company_id)
