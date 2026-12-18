@@ -1,3 +1,5 @@
+import { DisplayedMonth, HeaderMonth } from "./CompetencyPicker";
+import { InterfaceIcon } from "./InterfaceIcon";
 import { ReactNode, useEffect, useState } from "react";
 import { api, IS_DEMO_MODE } from "../api";
 import { useDemoScope } from "../context/DemoScope";
@@ -42,22 +44,22 @@ interface Props {
   onInstallUpdate?: () => void;
 }
 
-const menu: { page: Page; label: string; icon: string; adminOnly?: boolean }[] = [
-  { page: "dashboard", label: "Dashboard", icon: "▦" },
-  { page: "employees", label: "Colaboradores", icon: "ID" },
-  { page: "vacations", label: "Férias consultivas", icon: "FE" },
-  { page: "movements", label: "Movimentações", icon: "MV" },
-  { page: "launches", label: "Lançamentos", icon: "LÇ" },
-  { page: "mei-contracts", label: "Contratos MEI", icon: "ME" },
-  { page: "benefits", label: "Benefícios", icon: "BF" },
-  { page: "payroll", label: "Custo / Folha", icon: "CF" },
-  { page: "indicators", label: "Indicadores", icon: "IG" },
-  { page: "report-maker", label: "Relatório Maker", icon: "MK" },
-  { page: "reports", label: "Relatórios", icon: "RP" },
-  { page: "closing", label: "Fechamento", icon: "✓" },
-  { page: "alerts", label: "Alertas", icon: "!" },
-  { page: "audit", label: "Auditoria", icon: "LG" },
-  { page: "settings", label: "Ajustes do sistema", icon: "⚙", adminOnly: true }
+const menu: { page: Page; label: string; adminOnly?: boolean }[] = [
+  { page: "dashboard", label: "Dashboard" },
+  { page: "employees", label: "Colaboradores" },
+  { page: "vacations", label: "Férias consultivas" },
+  { page: "movements", label: "Movimentações" },
+  { page: "launches", label: "Lançamentos" },
+  { page: "mei-contracts", label: "Contratos MEI" },
+  { page: "benefits", label: "Benefícios" },
+  { page: "payroll", label: "Custo / Folha" },
+  { page: "indicators", label: "Indicadores" },
+  { page: "report-maker", label: "Relatório Maker" },
+  { page: "reports", label: "Relatórios" },
+  { page: "closing", label: "Fechamento" },
+  { page: "alerts", label: "Alertas" },
+  { page: "audit", label: "Auditoria" },
+  { page: "settings", label: "Ajustes do sistema", adminOnly: true }
 ];
 
 export function Layout({ user, token, page, onPage, onRefresh, onLogout, children, localMode = IS_DEMO_MODE, updateStatus, onCheckUpdate, onInstallUpdate }: Props) {
@@ -106,6 +108,7 @@ export function Layout({ user, token, page, onPage, onRefresh, onLogout, childre
     onPage(alert.type === "Ajuste pendente" ? "movements" : alert.type.includes("Contrato") ? "mei-contracts" : "employees");
   }
 
+  const [displayedMonth, setDisplayedMonth] = useState("");
   const installedVersion = updateStatus?.currentVersion || updateStatus?.version || "";
   const updateLabel = updateStatus?.state === "checking"
     ? "Verificando atualização..."
@@ -133,25 +136,27 @@ export function Layout({ user, token, page, onPage, onRefresh, onLogout, childre
           <img className="brand-logo-mark" src={nexoLogoMark} alt="Nexo" />
           <div><strong>Nexo</strong><span>Custos & Pessoas</span></div>
         </div>
-        <nav>
+        <nav aria-label="Módulos">
           {menu.filter(item => !item.adminOnly || user.role === "ADMIN").map(item => (
             <button
               key={item.page}
+              data-module={item.page}
+              aria-current={page === item.page ? "page" : undefined}
               className={page === item.page ? "active" : ""}
               onClick={() => onPage(item.page)}
             >
-              <span className="menu-icon">{item.icon}</span>{item.label}
+              <span className="menu-icon"><InterfaceIcon name={item.page} /></span>{item.label}
             </button>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <button onClick={() => setDark(!dark)}><span className="menu-icon">{dark ? "☼" : "◐"}</span>Tema</button>
-          <button onClick={onLogout}><span className="menu-icon">↪</span>Sair</button>
+          <button onClick={() => setDark(!dark)}><span className="menu-icon"><InterfaceIcon name="theme" /></span>Tema</button>
+          <button onClick={onLogout}><span className="menu-icon"><InterfaceIcon name="logout" /></span>Sair</button>
         </div>
       </aside>
       <main className="main">
         <header>
-          {localMode && <span className="demo-pill">Modo local sem servidor</span>}
+          {localMode && <span className="demo-pill">Modo local<span> sem servidor</span></span>}
           <select
             className="company-switch"
             value={selectedCompanyId}
@@ -165,10 +170,10 @@ export function Layout({ user, token, page, onPage, onRefresh, onLogout, childre
               </option>
             ))}
           </select>
-          <span className="competency-pill">Competência atual: Jun/2026</span>
+          <HeaderMonth selected={displayedMonth} />
           <div className="notification-menu">
             <button type="button" className="notification-button" onClick={() => setNotificationsOpen(value => !value)} aria-label="Abrir notificações" aria-expanded={notificationsOpen}>
-              <span aria-hidden="true">🔔</span>{alerts.length > 0 && <b>{Math.min(alerts.length, 99)}</b>}
+              <InterfaceIcon name="alerts" />{alerts.length > 0 && <b>{Math.min(alerts.length, 99)}</b>}
             </button>
             {notificationsOpen && <div className="notification-popover">
               <strong>Alertas em aberto</strong>
@@ -187,18 +192,18 @@ export function Layout({ user, token, page, onPage, onRefresh, onLogout, childre
             title={updateStatus?.message || "Verificar se existe uma nova versão"}
             aria-label={updateLabel}
           >
-            <span aria-hidden="true">↥</span>{updateLabel}
+            <InterfaceIcon name="update" />{updateLabel}
           </button>
-          <button type="button" className="refresh-button" onClick={onRefresh} aria-label="Atualizar dados desta tela" title="Atualizar dados desta tela">↻</button>
-          <div>
+          <button type="button" className="refresh-button" onClick={onRefresh} aria-label="Atualizar dados desta tela" title="Atualizar dados desta tela"><InterfaceIcon name="refresh" /></button>
+          <div className="account">
             <span className="eyebrow">{localMode ? "Operação local" : "Sistema conectado"}</span>
             <strong>{user.full_name}</strong>
             <small>{selectedCompany.id === 0 ? "Todas as empresas" : `${selectedCompany.code} - ${selectedCompany.kind.toLowerCase()} • ${selectedCompany.group}`}</small>
           </div>
           <span className="role">{user.role === "ADMIN" ? "Administrador" : "Consultor"}</span>
         </header>
-        <div className="content" key={selectedCompanyId}>
-          {children}
+        <div className="content" data-page={page} key={selectedCompanyId}>
+          <DisplayedMonth.Provider value={setDisplayedMonth}>{children}</DisplayedMonth.Provider>
           {companySwitching && <div className="company-loading" role="status" aria-live="polite"><span className="company-loading-spinner" />Carregando dados da empresa...</div>}
         </div>
       </main>

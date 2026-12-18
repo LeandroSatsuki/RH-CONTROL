@@ -1,10 +1,11 @@
+import { CompetencyPicker } from "../components/CompetencyPicker";
 import { useEffect, useState } from "react";
 import { IS_DEMO_MODE, api } from "../api";
 import { useDemoScope } from "../context/DemoScope";
 import { Empty, ErrorMessage } from "../components/Feedback";
 import { DashboardResponseDemo } from "../mocks/demoTypes";
 import { DashboardCard } from "../types";
-import { currentCompetency, operationalCompetencies } from "../competencies";
+import { currentCompetency } from "../competencies";
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const percent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
@@ -46,10 +47,8 @@ export function DashboardPage({ token }: { token: string }) {
           <h1>Dashboard</h1>
           <p>Acompanhe pessoas, custos e riscos por Centro de Resultado na empresa selecionada.</p>
         </div>
-        <div className="filters">
-          <select value={competency} onChange={event => setCompetency(event.target.value)}>
-            {operationalCompetencies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
+        <div className="filters filter-bar">
+          <CompetencyPicker value={competency} onChange={setCompetency} />
         </div>
       </div>
 

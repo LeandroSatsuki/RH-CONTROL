@@ -1,3 +1,4 @@
+import nexoLogoMark from "../assets/nexo-logo-mark.png";
 import { FormEvent, useEffect, useState } from "react";
 import { IS_DEMO_MODE, api } from "../api";
 import { ErrorMessage } from "../components/Feedback";
@@ -82,7 +83,7 @@ export function LoginPage({ onLogin, initialError = "", localMode = IS_DEMO_MODE
         <p>Pessoas e custos organizados em um único lugar, na sua rede local.</p>
       </section>
       <form className="auth-card" onSubmit={submit}>
-        <div className="brand-mark large">NX</div>
+        <img className="login-mark" src={nexoLogoMark} alt="Nexo" />
         <h2>Bem-vindo</h2>
         <p>{localMode ? "Modo local ativo para uso sem servidor." : "Entre para acessar o painel."}</p>
         {localMode && <div className="demo-credentials">Usuários iniciais locais:<br />admin/admin<br />consultor/consultor</div>}

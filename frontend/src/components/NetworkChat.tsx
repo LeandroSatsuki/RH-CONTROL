@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { User } from "../types";
@@ -128,7 +129,7 @@ export function NetworkChat({ currentUser, token }: { currentUser: User; token: 
           </button>)}
         </aside>
         <main className="network-chat-conversation">
-          {!selected && <div className="network-chat-empty"><span>💬</span><strong>Selecione uma pessoa</strong><small>As mensagens ficam disponíveis nos computadores ligados a este servidor.</small></div>}
+          {!selected && <div className="network-chat-empty"><InterfaceIcon name="chat" /><strong>Selecione uma pessoa</strong><small>As mensagens ficam disponíveis nos computadores ligados a este servidor.</small></div>}
           {selected && <>
             <div className="network-chat-person"><span className="chat-avatar">{initials(selected.full_name)}</span><div><strong>{selected.full_name}</strong><small>{selected.role === "ADMIN" ? "Administrador" : "Consultor"}</small></div></div>
             <div className="network-chat-messages">
@@ -154,7 +155,7 @@ export function NetworkChat({ currentUser, token }: { currentUser: User; token: 
       {error && <p className="network-chat-error">{error}</p>}
     </section>}
     <button type="button" className="network-chat-bubble" onClick={() => setOpen(value => !value)} aria-label={open ? "Fechar chat" : "Abrir chat"} aria-expanded={open}>
-      <span aria-hidden="true">{open ? "×" : "💬"}</span>
+      <span aria-hidden="true">{open ? "×" : <InterfaceIcon name="chat" />}</span>
       {unread > 0 && <b>{Math.min(unread, 99)}</b>}
     </button>
   </div>;

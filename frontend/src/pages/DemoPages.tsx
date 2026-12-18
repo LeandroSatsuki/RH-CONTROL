@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "../components/InterfaceIcon";
 import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { jsPDF } from "jspdf";
 import { api, downloadApiFile, isLocalDataMode } from "../api";
@@ -6,7 +7,8 @@ import { useDemoScope } from "../context/DemoScope";
 import { Empty, ErrorMessage, SuccessMessage } from "../components/Feedback";
 import { DeleteConfirmationModal } from "../components/DeleteConfirmationModal";
 import { demoBenefitDefinitions, demoResultCenters, demoSettings } from "../mocks/demoData";
-import { currentCompetency, operationalCompetencies } from "../competencies";
+import { CompetencyPicker, monthLabel } from "../components/CompetencyPicker";
+import { currentCompetency } from "../competencies";
 import { DemoAlert, DemoAppUser, DemoAuditEntry, DemoBackup, DemoBenefitDistribution, DemoClosing, DemoCostAllocation, DemoEmployee, DemoMeiContract, DemoMovement, DemoSettings, IndicatorSummary, PayrollRow } from "../mocks/demoTypes";
 import { recalculatePayrollRow } from "../mocks/demoCalculations";
 import { CentersPage, TypesPage } from "./CatalogPages";
@@ -97,10 +99,10 @@ export function MovementsPage({ token, user }: { token: string; user: User }) {
       <Summary label="Horas impactadas" value={String(filtered.reduce((acc, item) => acc + item.hour_impact, 0).toFixed(1))} />
       <Summary label="Pendentes" value={String(filtered.filter(item => item.status === "Pendente").length)} strong />
     </div>
-    <div className="panel filters-panel">
-      <select value={competency} onChange={e => setCompetency(e.target.value)}>{operationalCompetencies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
-      <select value={type} onChange={e => setType(e.target.value)}><option value="">Todos os tipos</option>{movementTypes.map(item => <option key={item}>{item}</option>)}</select>
-      <select value={center} onChange={e => setCenter(e.target.value)}><option value="">Todos os CRs</option>{demoResultCenters.map(item => <option key={item.id}>{item.code}</option>)}</select>
+    <div className="panel filters-panel filter-bar">
+      <CompetencyPicker value={competency} onChange={setCompetency} />
+      <label>Tipo de movimentação<select value={type} onChange={e => setType(e.target.value)}><option value="">Todos os tipos</option>{movementTypes.map(item => <option key={item}>{item}</option>)}</select></label>
+      <label>Centro de Resultado<select value={center} onChange={e => setCenter(e.target.value)}><option value="">Todos os CRs</option>{demoResultCenters.map(item => <option key={item.id}>{item.code}</option>)}</select></label>
     </div>
     <p className="note">Empresa selecionada: <strong>{selectedCompany.name}</strong>. Aqui o usuário consegue revisar e editar lançamentos com confirmação por senha.</p>
     <DataTable loading={loading} empty="Nenhuma movimentação encontrada.">
@@ -309,20 +311,20 @@ export function MeiContractsPage({ token, user }: { token: string; user: User })
   return <PageShell title="Contratos MEI" subtitle="Acompanhe pendências, documentos assinados e renovações sem perder o histórico." error={fb.error} success={fb.success}>
     <div className="summary-grid mei-summary"><Summary label="Total" value={String(contracts.length)} /><Summary label="Ação necessária" value={String(summary.pending)} /><Summary label="Ativos" value={String(summary.active)} /><Summary label="Vencendo em até 5 dias" value={String(summary.due5)} strong /></div>
     <div className="panel mei-contract-form"><h2>Novo contrato</h2><div className="filters-panel mei-contract-filters"><select value={employeeId} onChange={event => setEmployeeId(event.target.value)} disabled={selectedCompany.id === 0}><option value="">Selecione um MEI</option>{meis.map(employee => <option key={employee.id} value={employee.id}>{employee.employee.full_name} • {employee.employee_code} • {employee.result_center.code}</option>)}</select><label>Vigência inicial<input type="date" value={startDate} onChange={event => { setStartDate(event.target.value); setEndDate(contractSemesterEnd(event.target.value)); }} /></label><label>Vigência final<input type="date" value={endDate} onChange={event => setEndDate(event.target.value)} /></label><button className="primary" type="button" onClick={() => void createContract()} disabled={selectedCompany.id === 0 || !employeeId}>Lançar contrato</button></div><p className="note">Vigência padrão de 6 meses, com data final ajustável. O contrato ficará em “Ação necessária” até anexar o documento assinado.</p></div>
-    <div className="panel filters-panel mei-contract-filters"><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar colaborador, CR ou data" /><select value={status} onChange={event => setStatus(event.target.value)}><option value="">Todos os status</option><option value="Ação necessária">Ação necessária</option><option value="Ativo">Ativo</option><option value="Finalizado">Finalizado</option><option value="Finalizado / não renovado">Finalizado / não renovado</option><option value="Distratado">Distratado</option><option value="Cancelado">Excluído (histórico)</option></select></div>
-    <DataTable loading={loading} empty="Nenhum contrato MEI encontrado."><table><thead><tr><th>Colaborador</th><th>CR</th><th>Vigência</th><th>Status</th><th>Dias</th><th>Anexo</th><th>Ações</th></tr></thead><tbody>{filtered.map(contract => { const daysLeft = meiDaysLeft(contract.end_date); return <tr key={contract.id} className="clickable" onClick={() => setSelected(contract)}><td>{contract.employee_name}<small>{contract.employee_code}</small></td><td><span className="color-dot" style={{ background: contract.result_center.color }} />{contract.result_center.code}</td><td>{date(contract.start_date)} a {date(contract.end_date)}</td><td><span className={meiStatusClass(contract, daysLeft)}>{contractDisplayStatus(contract)}</span></td><td>{contract.status === "Ativo" ? daysLeft : "-"}</td><td>{contract.attachment_name ?? "-"}</td><td><div className="actions table-actions"><button type="button" className="secondary compact-button" onClick={event => { event.stopPropagation(); setSelected(contract); }}>Consultar</button>{contract.status === "Pendente de assinatura" && <button type="button" className="primary compact-button" onClick={event => { event.stopPropagation(); setSelected(contract); }}>Assinar</button>}{contract.status === "Ativo" && contract.attachment_data_url && <button type="button" className="secondary compact-button" onClick={event => { event.stopPropagation(); downloadAttachment(contract); }}>Baixar</button>}</div></td></tr>; })}</tbody></table>{!filtered.length && !loading && <Empty>Nenhum contrato MEI encontrado.</Empty>}</DataTable>
+    <div className="panel filters-panel mei-contract-filters filter-bar"><label>Buscar<input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar colaborador, CR ou data" /></label><label>Status<select value={status} onChange={event => setStatus(event.target.value)}><option value="">Todos os status</option><option value="Ação necessária">Ação necessária</option><option value="Ativo">Ativo</option><option value="Finalizado">Finalizado</option><option value="Finalizado / não renovado">Finalizado / não renovado</option><option value="Distratado">Distratado</option><option value="Cancelado">Excluído (histórico)</option></select></label></div>
+    <DataTable loading={loading} empty="Nenhum contrato MEI encontrado."><table><thead><tr><th>Colaborador</th><th>CR</th><th>Vigência</th><th>Status</th><th>Dias</th><th>Anexo</th><th>Ações</th></tr></thead><tbody>{filtered.map(contract => { const daysLeft = meiDaysLeft(contract.end_date); return <tr key={contract.id} className="clickable" onClick={() => setSelected(contract)}><td>{contract.employee_name}<small>{contract.employee_code}</small></td><td><span className="color-dot" style={{ background: contract.result_center.color }} />{contract.result_center.code}</td><td>{date(contract.start_date)} a {date(contract.end_date)}</td><td><span className={meiStatusClass(contract, daysLeft)}>{contractDisplayStatus(contract)}</span></td><td>{contract.status === "Ativo" ? daysLeft : "-"}</td><td>{contract.attachment_name ?? "-"}</td><td><div className="actions table-actions"><button type="button" className="secondary compact-button" onClick={event => { event.stopPropagation(); setSelected(contract); }}><InterfaceIcon name="search" />Consultar</button>{contract.status === "Pendente de assinatura" && <button type="button" className="primary compact-button" onClick={event => { event.stopPropagation(); setSelected(contract); }}>Assinar</button>}{contract.status === "Ativo" && contract.attachment_data_url && <button type="button" className="secondary compact-button" onClick={event => { event.stopPropagation(); downloadAttachment(contract); }}><InterfaceIcon name="download" />Baixar</button>}</div></td></tr>; })}</tbody></table>{!filtered.length && !loading && <Empty>Nenhum contrato MEI encontrado.</Empty>}</DataTable>
     {selected && <div className="modal-backdrop"><section className="modal mei-contract-modal" role="dialog" aria-modal="true" aria-label="Consultar contrato MEI"><ErrorMessage message={fb.error} /><div className="panel mei-contract-drawer"><div className="selected-panel-head"><div><span className="eyebrow">Contrato selecionado</span><h2>{selected.employee_name}</h2></div><button className="ghost" type="button" onClick={() => setSelected(null)}>Fechar</button></div><div className="detail-grid"><Summary label="Status" value={contractDisplayStatus(selected)} /><Summary label="Vigência" value={`${date(selected.start_date)} a ${date(selected.end_date)}`} /><Summary label="Dias restantes" value={selected.status === "Ativo" ? String(meiDaysLeft(selected.end_date)) : "-"} /><Summary label="Anexo" value={selected.attachment_name ?? "Pendente"} /></div>
-      {selected.status === "Pendente de assinatura" ? <div className="mei-contract-workflow"><section className="panel mei-action-panel"><span className="eyebrow">1. Conferir dados</span><h3>Editar contrato pendente</h3><div className="form-grid compact"><label className="span-2">MEI<select value={selectedEmployeeId} onChange={event => setSelectedEmployeeId(event.target.value)}>{meis.map(employee => <option key={employee.id} value={employee.id}>{employee.employee.full_name} • {employee.employee_code}</option>)}</select></label><label>Vigência inicial<input type="date" value={selectedStartDate} onChange={event => setSelectedStartDate(event.target.value)} /></label><label>Vigência final<input type="date" value={selectedEndDate} onChange={event => setSelectedEndDate(event.target.value)} /></label></div><div className="actions"><button className="secondary" type="button" onClick={() => void editContract()} disabled={savingContract}>Salvar alterações</button><button className="danger" type="button" onClick={() => void deleteContract()} disabled={savingContract}>Excluir pendente</button></div></section><section className="panel mei-action-panel mei-sign-panel"><span className="eyebrow">2. Concluir pendência</span><h3>Anexar e ativar</h3><p>O alerta desaparecerá quando o contrato assinado for anexado.</p><label>Contrato assinado<input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={handleAttachment} /></label>{attachmentName && <p className="note">Arquivo: <strong>{attachmentName}</strong></p>}<button className="primary" type="button" onClick={() => void signContract()} disabled={savingContract || !attachmentName}>Assinar e ativar</button></section></div>
-      : <div className="mei-contract-workflow"><section className="panel mei-action-panel"><span className="eyebrow">Documento vigente</span><h3>Contrato assinado</h3><p>Assinado por <strong>{selected.signed_by ?? "-"}</strong> em {selected.signed_at ? dateTime(selected.signed_at) : "-"}.</p><button className="secondary" type="button" onClick={() => downloadAttachment(selected)} disabled={!selected.attachment_data_url}>Baixar contrato</button></section>{selected.status === "Ativo" && <section className="panel mei-action-panel"><span className="eyebrow">Próxima vigência</span><h3>Renovar sem alterar o histórico</h3><div className="form-grid compact"><label>Início<input type="date" value={renewStartDate} onChange={event => { setRenewStartDate(event.target.value); setRenewEndDate(contractSemesterEnd(event.target.value)); }} /></label><label>Fim<input type="date" value={renewEndDate} onChange={event => setRenewEndDate(event.target.value)} /></label></div><p className="note">A renovação cria um novo contrato pendente e preserva este documento assinado.</p><button className="primary" type="button" onClick={() => void renewContract()} disabled={savingContract}>Criar renovação</button></section>}</div>}
+      {selected.status === "Pendente de assinatura" ? <div className="mei-contract-workflow"><section className="panel mei-action-panel"><span className="eyebrow">1. Conferir dados</span><h3>Editar contrato pendente</h3><div className="form-grid compact"><label className="span-2">MEI<select value={selectedEmployeeId} onChange={event => setSelectedEmployeeId(event.target.value)}>{meis.map(employee => <option key={employee.id} value={employee.id}>{employee.employee.full_name} • {employee.employee_code}</option>)}</select></label><label>Vigência inicial<input type="date" value={selectedStartDate} onChange={event => setSelectedStartDate(event.target.value)} /></label><label>Vigência final<input type="date" value={selectedEndDate} onChange={event => setSelectedEndDate(event.target.value)} /></label></div><div className="actions"><button className="secondary" type="button" onClick={() => void editContract()} disabled={savingContract}><InterfaceIcon name="save" />Salvar alterações</button><button className="danger" type="button" onClick={() => void deleteContract()} disabled={savingContract}><InterfaceIcon name="trash" />Excluir pendente</button></div></section><section className="panel mei-action-panel mei-sign-panel"><span className="eyebrow">2. Concluir pendência</span><h3>Anexar e ativar</h3><p>O alerta desaparecerá quando o contrato assinado for anexado.</p><label>Contrato assinado<input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={handleAttachment} /></label>{attachmentName && <p className="note">Arquivo: <strong>{attachmentName}</strong></p>}<button className="primary" type="button" onClick={() => void signContract()} disabled={savingContract || !attachmentName}>Assinar e ativar</button></section></div>
+      : <div className="mei-contract-workflow"><section className="panel mei-action-panel"><span className="eyebrow">Documento vigente</span><h3>Contrato assinado</h3><p>Assinado por <strong>{selected.signed_by ?? "-"}</strong> em {selected.signed_at ? dateTime(selected.signed_at) : "-"}.</p><button className="secondary" type="button" onClick={() => downloadAttachment(selected)} disabled={!selected.attachment_data_url}><InterfaceIcon name="download" />Baixar contrato</button></section>{selected.status === "Ativo" && <section className="panel mei-action-panel"><span className="eyebrow">Próxima vigência</span><h3>Renovar sem alterar o histórico</h3><div className="form-grid compact"><label>Início<input type="date" value={renewStartDate} onChange={event => { setRenewStartDate(event.target.value); setRenewEndDate(contractSemesterEnd(event.target.value)); }} /></label><label>Fim<input type="date" value={renewEndDate} onChange={event => setRenewEndDate(event.target.value)} /></label></div><p className="note">A renovação cria um novo contrato pendente e preserva este documento assinado.</p><button className="primary" type="button" onClick={() => void renewContract()} disabled={savingContract}>Criar renovação</button></section>}</div>}
     </div>
     {selected.status === "Ativo" && user.role === "ADMIN" && <section className="panel">
       <h3>Registrar distrato</h3>
       <p className="note">Encerra a vigência na data informada, sem apagar custos ou lançamentos anteriores.</p>
       <div className="form-grid compact"><label>Data do distrato<DateInput value={terminationDate} min={selected.start_date} max={selected.end_date} onChange={event => setTerminationDate(event.target.value)} /></label><label>Documento do distrato<input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={handleAttachment} /></label></div>
-      <button className="primary" onClick={() => void terminateContract()} disabled={savingContract || !terminationDate || !attachmentDataUrl}>Confirmar distrato</button>
+      <button className="primary" onClick={() => void terminateContract()} disabled={savingContract || !terminationDate || !attachmentDataUrl}><InterfaceIcon name="check" />Confirmar distrato</button>
     </section>}
     {selected?.terminated_on && <p>Distrato em {date(selected.terminated_on)}. {selected.termination_attachment_data_url && <a href={selected.termination_attachment_data_url} download={selected.termination_attachment_name || "distrato"}>Baixar documento do distrato</a>}</p>}
-    {selected && selected.status !== "Cancelado" && user.role === "ADMIN" && <button className="danger" disabled={savingContract} onClick={() => void deleteContract()}>Excluir contrato</button>}
+    {selected && selected.status !== "Cancelado" && user.role === "ADMIN" && <button className="danger" disabled={savingContract} onClick={() => void deleteContract()}><InterfaceIcon name="trash" />Excluir contrato</button>}
     </section></div>}
     {contractDeleteOpen && selected && <DeleteConfirmationModal
       title="Excluir contrato"
@@ -488,7 +490,7 @@ export function CostDistributionPage({ token, user }: { token: string; user: Use
         >
           {editMode ? "Sair do modo edição" : "Entrar em modo edição"}
         </button>
-        {editMode && <button className="primary" onClick={() => void savePayrollChanges()} disabled={loading || !dirtyRows.size}>Salvar alterações</button>}
+        {editMode && <button className="primary" onClick={() => void savePayrollChanges()} disabled={loading || !dirtyRows.size}><InterfaceIcon name="save" />Salvar alterações</button>}
         <button className="secondary" onClick={() => void load()}>Atualizar visão</button>
       </>
     }
@@ -501,14 +503,14 @@ export function CostDistributionPage({ token, user }: { token: string; user: Use
       <Summary label="Provisões" value={money.format(totals.totalProvisions)} />
       <Summary label="Total geral" value={money.format(totals.grandTotal)} strong />
     </div>
-    <div className="panel filters-panel payroll-filters">
-      <select value={competency} onChange={e => setCompetency(e.target.value)}>{operationalCompetencies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
-      <select value={center} onChange={e => setCenter(e.target.value)}><option value="">Todos os CRs</option>{payrollCenters.map(item => <option key={item.code} value={item.code}>{item.code}</option>)}</select>
-      <select value={employmentType} onChange={e => setEmploymentType(e.target.value)}>
+    <div className="panel filters-panel payroll-filters filter-bar">
+      <CompetencyPicker value={competency} onChange={setCompetency} />
+      <label>Centro de Resultado<select value={center} onChange={e => setCenter(e.target.value)}><option value="">Todos os CRs</option>{payrollCenters.map(item => <option key={item.code} value={item.code}>{item.code}</option>)}</select></label>
+      <label>Modalidade<select value={employmentType} onChange={e => setEmploymentType(e.target.value)}>
         <option value="">Todas as modalidades</option>
         {Array.from(new Set(rows.map(item => item.employment_type.name))).sort((a, b) => a.localeCompare(b, "pt-BR")).map(type => <option key={type} value={type}>{type}</option>)}
-      </select>
-      <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar colaborador ou modalidade" />
+      </select></label>
+      <label>Buscar<input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar colaborador ou modalidade" /></label>
     </div>
     <p className="note">Empresa selecionada: <strong>{selectedCompany.id === 0 ? "Todas as empresas" : selectedCompany.name}</strong>. Na visão consolidada, os percentuais podem variar por empresa.</p>
     <div className="panel payroll-centers-shell">
@@ -719,7 +721,7 @@ export function CostDistributionPage({ token, user }: { token: string; user: Use
       {!filtered.length && !loading && <Empty>Nenhum registro de custo/folha encontrado.</Empty>}
     </DataTable>
     <div className="payroll-footer">
-      <button className="secondary" type="button" onClick={() => downloadPayrollCsv(filtered, selectedCompany, competency)}>Baixar Excel</button>
+      <button className="secondary" type="button" onClick={() => downloadPayrollCsv(filtered, selectedCompany, competency)}><InterfaceIcon name="download" />Baixar Excel</button>
     </div>
     {calculationRow && <PayrollCalculationMemory row={calculationRow} rates={payrollRates} onClose={() => setCalculationRow(null)} />}
   </PageShell>;
@@ -769,10 +771,10 @@ export function AlertsPage({ token, onPage }: { token: string; user: User; onPag
       <Summary label="Tipos" value={String(Object.keys(counts).length)} />
       <Summary label="Alta prioridade" value={String(filtered.filter(item => item.severity === "Alta").length)} strong />
     </div>
-    <div className="panel filters-panel">
-      <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por colaborador ou mensagem" />
-      <select value={type} onChange={event => setType(event.target.value)}><option value="">Todos os tipos</option>{["Férias vencendo", "Retorno de afastamento", "Contrato próximo do vencimento", "Contrato não assinado", "Ajuste pendente"].map(item => <option key={item}>{item}</option>)}</select>
-      <select value={severity} onChange={event => setSeverity(event.target.value)}><option value="">Todas as prioridades</option><option>Baixa</option><option>Média</option><option>Alta</option></select>
+    <div className="panel filters-panel filter-bar">
+      <label>Buscar<input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por colaborador ou mensagem" /></label>
+      <label>Tipo de alerta<select value={type} onChange={event => setType(event.target.value)}><option value="">Todos os tipos</option>{["Férias vencendo", "Retorno de afastamento", "Contrato próximo do vencimento", "Contrato não assinado", "Ajuste pendente"].map(item => <option key={item}>{item}</option>)}</select></label>
+      <label>Prioridade<select value={severity} onChange={event => setSeverity(event.target.value)}><option value="">Todas as prioridades</option><option>Baixa</option><option>Média</option><option>Alta</option></select></label>
     </div>
     <p className="note">Empresa selecionada: <strong>{selectedCompany.name}</strong>. Clique em um alerta para abrir a tela da ação corretiva; quando a pendência for resolvida, ele deixa de aparecer.</p>
     <DataTable loading={loading} empty="Nenhum alerta encontrado.">
@@ -821,10 +823,10 @@ export function AuditPage({ token, user }: { token: string; user: User }) {
       <Summary label="Módulos" value={searched ? String(new Set(items.map(item => item.module)).size) : "-"} />
       <Summary label="Usuários" value={searched ? String(new Set(items.map(item => item.performed_by)).size) : "-"} strong />
     </div>
-    <form className="panel filters-panel" onSubmit={search}>
-      <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por ação, detalhe ou usuário" />
-      <select value={module} onChange={event => setModule(event.target.value)}><option value="">Todos os módulos</option>{["Colaboradores", "Movimentações", "Contratos MEI", "Custos", "Configurações", "Backup", "Fechamento"].map(item => <option key={item}>{item}</option>)}</select>
-      <button className="primary" type="submit" disabled={loading}>Consultar</button>
+    <form className="panel filters-panel filter-bar" onSubmit={search}>
+      <label>Buscar<input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por ação, detalhe ou usuário" /></label>
+      <label>Módulo<select value={module} onChange={event => setModule(event.target.value)}><option value="">Todos os módulos</option>{["Colaboradores", "Movimentações", "Contratos MEI", "Custos", "Configurações", "Backup", "Fechamento"].map(item => <option key={item}>{item}</option>)}</select></label>
+      <button className="primary" type="submit" disabled={loading}><InterfaceIcon name="search" />Consultar</button>
     </form>
     <p className="note">Empresa selecionada: <strong>{selectedCompany.name}</strong>. Usuário logado: <strong>{user.full_name}</strong>. Para manter a auditoria leve, nenhum histórico é carregado antes da consulta e o retorno é limitado a 100 registros.</p>
     {searched && <DataTable loading={loading} empty="Nenhum registro encontrado para os filtros informados.">
@@ -835,6 +837,7 @@ export function AuditPage({ token, user }: { token: string; user: User }) {
 }
 
 function MovementDrawer({ item, token, user, onClose, onSaved, onDeleted }: { item: DemoMovement; token: string; user: User; onClose: () => void; onSaved: (movement: DemoMovement) => void; onDeleted: () => void }) {
+  const [originMonth, setOriginMonth] = useState(item.source_competency ?? item.competency);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -935,7 +938,7 @@ function MovementDrawer({ item, token, user, onClose, onSaved, onDeleted }: { it
       <Summary label="Observação" value={item.observation} />
     </div>
     {user.role === "ADMIN" ? <form className="panel form-grid compact" onSubmit={submit} onChange={updatePeriod}>
-      <label>Competência de origem<input name="competency" defaultValue={item.source_competency ?? item.competency} required /></label>
+      <CompetencyPicker name="competency" label="Competência de origem" value={originMonth} onChange={setOriginMonth} unrestricted />
       <label>Tipo<select name="type" defaultValue={item.type} required>{movementTypes.map(option => <option key={option} value={option}>{option}</option>)}</select></label>
       <label>Início / último dia trabalhado<DateInput name="start_date" defaultValue={item.start_date} required /></label>
       <label>Fim<DateInput name="end_date" defaultValue={item.end_date ?? ""} /></label>
@@ -944,7 +947,7 @@ function MovementDrawer({ item, token, user, onClose, onSaved, onDeleted }: { it
       <label>Status<select name="status" defaultValue={item.status} required><option value="Pendente">Pendente</option><option value="Conferida">Conferida</option><option value="Aplicada">Aplicada</option></select></label>
       <label className="span-2">Observação<input name="observation" defaultValue={item.observation} required /></label>
       <label className="span-2">Senha de confirmação<input name="password" type="password" required /></label>
-      <div className="actions"><button className="primary" disabled={saving || calculating}>{calculating ? "Calculando..." : saving ? "Salvando..." : "Salvar alterações"}</button><button className="danger" type="button" onClick={() => { setDeleteError(""); setDeleteOpen(true); }} disabled={saving}>Excluir movimentação</button></div>
+      <div className="actions"><button className="primary" disabled={saving || calculating}><InterfaceIcon name="save" />{calculating ? "Calculando..." : saving ? "Salvando..." : "Salvar alterações"}</button><button className="danger" type="button" onClick={() => { setDeleteError(""); setDeleteOpen(true); }} disabled={saving}><InterfaceIcon name="trash" />Excluir movimentação</button></div>
       {error && <p className="error-line span-2">{error}</p>}
       {success && <p className="success-line span-2">{success}</p>}
     </form> : <p className="note">Seu perfil possui acesso somente para consulta.</p>}
@@ -1154,7 +1157,7 @@ function MovementCreateModal({
             <label>Tipo<select value={movementType} onChange={event => setMovementType(event.target.value)} disabled={!basicsSelected} required>
               {movementTypes.map(option => <option key={option} value={option}>{option}</option>)}
             </select></label>
-            <label>Competência<input value={competency} readOnly disabled={!basicsSelected} /></label>
+            <label>Competência<input value={monthLabel(competency)} readOnly disabled={!basicsSelected} /></label>
             <label>{movementType === "desligamento" ? "Último dia trabalhado" : "Início"}<DateInput value={startDate} onChange={event => setStartDate(event.target.value)} disabled={!basicsSelected} required /><small>A modalidade e o CR válidos nesta data serão usados.</small></label>
             <label>Fim<DateInput value={calculatedEndDate} onChange={event => {
               if (periodMovement && event.target.value >= startDate) setDays(Math.round((Date.parse(event.target.value) - Date.parse(startDate)) / 86400000) + 1);
@@ -1167,7 +1170,7 @@ function MovementCreateModal({
           {error && <p className="error-line">{error}</p>}
           <div className="actions movement-modal-actions">
             <button type="button" className="secondary" onClick={onClose}>Cancelar</button>
-            <button className="primary" disabled={saving || calculatingPeriod || loadingEmployees || !basicsSelected || !employeeId}>{calculatingPeriod ? "Calculando..." : saving ? "Salvando..." : "Salvar movimentação"}</button>
+            <button className="primary" disabled={saving || calculatingPeriod || loadingEmployees || !basicsSelected || !employeeId}><InterfaceIcon name="save" />{calculatingPeriod ? "Calculando..." : saving ? "Salvando..." : "Salvar movimentação"}</button>
           </div>
         </div>
       </form>
@@ -1207,7 +1210,7 @@ export function IndicatorsPage({ token }: { token: string }) {
     ["Horas não produtivas", summary.non_productive_hours.toFixed(1)]
   ] : [];
   return <PageShell title="Painel Nexo" subtitle={`Leitura consolidada da competência na empresa ${selectedCompany.name}.`} error={error}>
-    <div className="panel filters-panel"><select value={competency} onChange={e => setCompetency(e.target.value)}>{operationalCompetencies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select><select><option>Todos os CRs</option></select><select><option>Todas modalidades</option></select></div>
+    <div className="panel filters-panel filter-bar"><CompetencyPicker value={competency} onChange={setCompetency} /><label>Centro de Resultado<select><option>Todos os CRs</option></select></label><label>Modalidade<select><option>Todas as modalidades</option></select></label></div>
     {loading && <div className="inline-loading">Carregando indicadores...</div>}
     <div className="summary-grid indicators">{cards.map(([label, value]) => <Summary key={label} label={String(label)} value={String(value)} />)}</div>
     <div className="panel formula-panel"><strong>Fórmulas</strong><p>Absenteísmo = horas não produtivas / horas programadas.</p><p>Turnover = ((admissões + desligamentos) / 2) / colaboradores do mês. Quando houver divisão por zero, o sistema exibe 0.</p></div>
@@ -1362,27 +1365,25 @@ export function ReportsPage({ token }: { token: string }) {
 
   return (
     <PageShell title="Relatórios" subtitle={`Pacote de saídas gerenciais para acompanhamento mensal da empresa ${selectedCompany.name}.`} error={fb.error} success={fb.success}>
-      <div className="panel filters-panel report-maker-filters">
-        <select value={competency} onChange={event => setCompetency(event.target.value)}>
-          {operationalCompetencies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select>
-        <select value={filters.center} onChange={event => setFilters(current => ({ ...current, center: event.target.value }))}>
+      <div className="panel filters-panel report-maker-filters filter-bar">
+        <CompetencyPicker value={competency} onChange={setCompetency} />
+        <label>Centro de Resultado<select value={filters.center} onChange={event => setFilters(current => ({ ...current, center: event.target.value }))}>
           <option value="">Todos os CRs</option>
           {(companyPreview?.cards?.length ? companyPreview.cards : demoResultCenters).map(item => <option key={item.code} value={item.code}>{item.code}</option>)}
-        </select>
-        <select value={filters.state} onChange={event => setFilters(current => ({ ...current, state: event.target.value }))}>
-          <option value="">Todos os UF</option>
+        </select></label>
+        <label>UF<select value={filters.state} onChange={event => setFilters(current => ({ ...current, state: event.target.value }))}>
+          <option value="">Todas as UFs</option>
           {stateOptions.map(state => <option key={state} value={state}>{state}</option>)}
-        </select>
-        <select value={filters.employmentType} onChange={event => setFilters(current => ({ ...current, employmentType: event.target.value }))}>
-          <option value="">Todas modalidades</option>
+        </select></label>
+        <label>Modalidade<select value={filters.employmentType} onChange={event => setFilters(current => ({ ...current, employmentType: event.target.value }))}>
+          <option value="">Todas as modalidades</option>
           {employmentTypeOptions.map(type => <option key={type} value={type}>{type}</option>)}
-        </select>
-        <select value={filters.supervisor} onChange={event => setFilters(current => ({ ...current, supervisor: event.target.value }))}>
+        </select></label>
+        <label>Supervisor<select value={filters.supervisor} onChange={event => setFilters(current => ({ ...current, supervisor: event.target.value }))}>
           <option value="">Todos os supervisores</option>
           {supervisorOptions.map(name => <option key={name} value={name}>{name}</option>)}
-        </select>
-        <input value={filters.query} onChange={event => setFilters(current => ({ ...current, query: event.target.value }))} placeholder="Buscar colaborador ou benefício" />
+        </select></label>
+        <label>Buscar<input value={filters.query} onChange={event => setFilters(current => ({ ...current, query: event.target.value }))} placeholder="Buscar colaborador ou benefício" /></label>
         <button className="secondary" type="button" onClick={() => setFilters({ center: "", state: "", employmentType: "", supervisor: "", query: "" })}>Limpar filtros</button>
       </div>
       <p className="note">Filtros básicos aplicados em todos os relatórios: competência, Centro de Resultado, UF, modalidade, supervisor e busca.</p>
@@ -1414,15 +1415,15 @@ export function ReportsPage({ token }: { token: string }) {
           {selectedReport.kpis.map(kpi => <Summary key={kpi.label} label={kpi.label} value={kpi.value} strong />)}
         </div>
         <div className="actions report-actions">
-          <button className="secondary" type="button" disabled={loading || !companyPreview} onClick={() => void downloadReportExcel(selectedReport, selectedReport.exportLabel, companyPreview?.company ?? selectedCompany.name, competency)}>Baixar Excel</button>
-          <button className="secondary" type="button" disabled={loading || !companyPreview} onClick={() => downloadReportPdf(selectedReport, selectedReport.exportLabel, companyPreview?.company ?? selectedCompany.name, competency)}>Gerar PDF</button>
+          <button className="secondary" type="button" disabled={loading || !companyPreview} onClick={() => void downloadReportExcel(selectedReport, selectedReport.exportLabel, companyPreview?.company ?? selectedCompany.name, competency)}><InterfaceIcon name="download" />Baixar Excel</button>
+          <button className="secondary" type="button" disabled={loading || !companyPreview} onClick={() => downloadReportPdf(selectedReport, selectedReport.exportLabel, companyPreview?.company ?? selectedCompany.name, competency)}><InterfaceIcon name="download" />Gerar PDF</button>
           <button className="secondary" type="button" disabled={loading || !companyPreview} onClick={() => {
             try {
               printReport(selectedReport, companyPreview?.company ?? selectedCompany.name, competency, companyPreview?.company_logo);
             } catch (err) {
               fb.fail(err instanceof Error ? err.message : "Não foi possível abrir a impressão.");
             }
-          }}>Imprimir</button>
+          }}><InterfaceIcon name="print" />Imprimir</button>
         </div>
         {(loading || !companyPreview) && <div className="inline-loading">Carregando prévias...</div>}
         <div className="table-wrap report-preview-shell">
@@ -2435,7 +2436,7 @@ export function SettingsPage({ token, user, initialSection = "general" }: { toke
         <label>UF<input name="state" value={companyDraft.state} onChange={event => setCompanyDraft(current => ({ ...current, state: event.target.value.toUpperCase().slice(0, 2) }))} placeholder="SP" disabled={user.role !== "ADMIN"} /></label>
         <label className="checkbox-field"><input name="company_active" type="checkbox" checked={companyDraft.active} onChange={event => setCompanyDraft(current => ({ ...current, active: event.target.checked }))} disabled={user.role !== "ADMIN"} />Ativa</label>
         <label className="checkbox-field"><input name="company_primary" type="checkbox" checked={companyDraft.is_primary} onChange={event => setCompanyDraft(current => ({ ...current, is_primary: event.target.checked, active: event.target.checked ? true : current.active }))} disabled={user.role !== "ADMIN"} />Empresa principal</label>
-        {user.role === "ADMIN" && <button className="primary" type="submit">{editingCompanyId ? "Salvar alterações" : "Cadastrar empresa"}</button>}
+        {user.role === "ADMIN" && <button className="primary" type="submit"><InterfaceIcon name="save" />{editingCompanyId ? "Salvar alterações" : "Cadastrar empresa"}</button>}
         {user.role === "ADMIN" && editingCompanyId && <button className="secondary" type="button" onClick={resetCompanyDraft}>Cancelar edição</button>}
       </form>
       <div className="panel list">
@@ -2446,9 +2447,9 @@ export function SettingsPage({ token, user, initialSection = "general" }: { toke
           <span>{item.kind}</span>
           <span>{item.group_name}</span>
           <span className={item.active ? "status-pill status-active" : "status-pill status-inactive"}>{item.is_primary ? "Principal" : item.active ? "Ativa" : "Inativa"}</span>
-          {user.role === "ADMIN" && <button className="secondary compact-button" type="button" onClick={() => editCompany(item)}>Editar</button>}
+          {user.role === "ADMIN" && <button className="secondary compact-button" type="button" onClick={() => editCompany(item)}><InterfaceIcon name="edit" />Editar</button>}
           {user.role === "ADMIN" && <button className="secondary compact-button" type="button" onClick={() => void toggleCompanyActive(item)}>{item.active ? "Inativar" : "Ativar"}</button>}
-          {user.role === "ADMIN" && <button className="danger compact-button" type="button" onClick={() => { setCompanyDeleteError(""); setCompanyDeleteTarget(item); }}>Excluir</button>}
+          {user.role === "ADMIN" && <button className="danger compact-button" type="button" onClick={() => { setCompanyDeleteError(""); setCompanyDeleteTarget(item); }}><InterfaceIcon name="trash" />Excluir</button>}
         </div>)}
         {!companies.length && !companiesLoading && <Empty>Nenhuma empresa cadastrada.</Empty>}
         {companiesLoading && <div className="inline-loading">Carregando empresas...</div>}
@@ -2485,7 +2486,7 @@ export function SettingsPage({ token, user, initialSection = "general" }: { toke
         </div>
       </SectionCard>
       <SectionCard title="Usuários e permissões"><InfoLine label="Administrador" value="Controle total" /><InfoLine label="Consultor" value="Consulta e exportação" /></SectionCard>
-      {user.role === "ADMIN" && <button className="primary">Salvar configurações</button>}
+      {user.role === "ADMIN" && <button className="primary"><InterfaceIcon name="save" />Salvar configurações</button>}
     </form>)}
     {section === "jobs" && <section className="panel report-saved-panel">
       <div className="report-saved-head">
@@ -2501,8 +2502,8 @@ export function SettingsPage({ token, user, initialSection = "general" }: { toke
       <div className="panel">
         <div className="inline-form">
           <input value={jobTitleDraft} onChange={event => setJobTitleDraft(event.target.value.toUpperCase())} placeholder="Novo cargo ou função" disabled={user.role !== "ADMIN"} />
-          <button className="secondary" type="button" onClick={addJobTitle} disabled={user.role !== "ADMIN"}>Adicionar</button>
-          {user.role === "ADMIN" && <button className="primary" type="button" onClick={() => void saveJobTitles()}>Salvar cargos</button>}
+          <button className="secondary" type="button" onClick={addJobTitle} disabled={user.role !== "ADMIN"}><InterfaceIcon name="plus" />Adicionar</button>
+          {user.role === "ADMIN" && <button className="primary" type="button" onClick={() => void saveJobTitles()}><InterfaceIcon name="save" />Salvar cargos</button>}
         </div>
         <div className="chip-list">
           {sortTextList(jobTitles).map(title => <button key={title} type="button" className="chip-button" onClick={() => removeJobTitle(title)} disabled={user.role !== "ADMIN"}>{title} ×</button>)}
@@ -2619,7 +2620,7 @@ export function BackupPage({ token, user, embedded = false }: { token: string; u
       <input ref={restoreInputRef} type="file" accept=".json" hidden onChange={event => void restoreLocalBackup(event)} />
     </div>
     <div className="summary-grid"><Summary label="Último backup" value={items[0]?.date ?? "-"} /><Summary label="Escopo" value="Base completa do Nexo" /><Summary label="Retenção" value="90 dias" strong /></div>
-    <div className="panel list">{items.map(item => <div className="list-row backup-row" key={item.id}><strong>{item.file}</strong><span>{item.date}</span><span>{item.size}</span><span className="status-pill status-active">{item.status}</span><div className="actions"><button className="secondary" type="button" onClick={() => void verifyBackup(item)}>Validar</button><button className="secondary" type="button" onClick={() => void downloadBackup(item)}>Baixar</button></div></div>)}</div>
+    <div className="panel list">{items.map(item => <div className="list-row backup-row" key={item.id}><strong>{item.file}</strong><span>{item.date}</span><span>{item.size}</span><span className="status-pill status-active">{item.status}</span><div className="actions"><button className="secondary" type="button" onClick={() => void verifyBackup(item)}>Validar</button><button className="secondary" type="button" onClick={() => void downloadBackup(item)}><InterfaceIcon name="download" />Baixar</button></div></div>)}</div>
     {!items.length && !loading && <Empty>Nenhum backup disponível.</Empty>}
   </>;
   if (embedded) return content;
@@ -2650,7 +2651,6 @@ export function ClosingPage({ token, user }: { token: string; user: User }) {
   const fb = useFeedback();
   const [loading, setLoading] = useState(false);
   const lockedCompany = selectedCompany.id === 0;
-  const closingCompetencies = operationalCompetencies;
   const load = async () => {
     setLoading(true);
     try {
@@ -2683,12 +2683,10 @@ export function ClosingPage({ token, user }: { token: string; user: User }) {
   if (loading && !closing) return <div className="inline-loading">Carregando fechamento...</div>;
   return <PageShell title="Fechamento mensal" subtitle={`Checklist de conferência antes do encerramento da competência na empresa ${selectedCompany.name}.`} error={fb.error} success={fb.success}
     actions={<><button className="primary" disabled={loading || closing?.status === "CLOSED" || Boolean(closing?.warnings?.length)} onClick={() => change("CLOSED")}>{loading ? "Processando..." : "Fechar competência"}</button><button className="secondary" disabled={loading || closing?.status === "CLOSED" || !closing?.warnings?.length || !justification.trim()} onClick={() => change("CLOSED", true)}>Fechar com justificativa</button><button className="secondary" disabled={loading || closing?.status !== "CLOSED"} onClick={() => change("OPEN")}>Reabrir competência</button><button className="secondary" disabled={!closing} onClick={() => void downloadClosingReport(selectedCompany.name, competency, closing)}>Gerar relatório</button></>}>
-    <div className="panel filters-panel">
-      <select value={competency} onChange={event => setCompetency(event.target.value)}>
-        {closingCompetencies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-      </select>
+    <div className="panel filters-panel filter-bar">
+      <CompetencyPicker value={competency} onChange={setCompetency} />
     </div>
-    <div className="summary-grid"><Summary label="Competência" value={closing?.competency ?? "-"} /><Summary label="Status" value={closing?.status === "OPEN" ? "Aberta" : "Fechada"} strong /></div>
+    <div className="summary-grid"><Summary label="Competência" value={monthLabel(closing?.competency ?? "-")} /><Summary label="Status" value={closing?.status === "OPEN" ? "Aberta" : "Fechada"} strong /></div>
     {closing?.warnings?.length ? <div className="panel"><strong>Benefícios pendentes</strong><ul className="validation-list">{closing.warnings.map(item => <li key={item}>{item}</li>)}</ul><label>Justificativa para liberar o fechamento<textarea rows={3} value={justification} onChange={event => setJustification(event.target.value)} placeholder="Explique por que o lançamento ficará pendente para registro na movimentação" /></label></div> : null}
     <div className="panel checklist">{Object.entries(closing?.checklist ?? {}).map(([label, done]) => <label key={label} className="check"><input type="checkbox" checked={done} readOnly /> {label}</label>)}</div>
   </PageShell>;
@@ -2841,7 +2839,7 @@ export function ImportPage({ token, user, embedded = false }: { token: string; u
   const content = <>
     <ErrorMessage message={fb.error} />
     <SuccessMessage message={fb.success} />
-    <div className="panel import-panel"><strong>Cadastro de colaboradores</strong><button className="secondary" type="button" onClick={() => void downloadTemplate()}>Baixar modelo</button><button className="upload-box" type="button" onClick={() => fileInputRef.current?.click()}>Selecionar planilha XLSX</button><input ref={fileInputRef} type="file" accept=".xlsx" hidden onChange={event => void selectFile(event)} /><button className="primary" type="button" onClick={() => void confirmImport()} disabled={loading || !validCount}>{loading ? "Processando..." : validCount ? `Importar ${validCount} linha(s) válida(s)` : "Confirmar importação"}</button></div>
+    <div className="panel import-panel"><strong>Cadastro de colaboradores</strong><button className="secondary" type="button" onClick={() => void downloadTemplate()}><InterfaceIcon name="download" />Baixar modelo</button><button className="upload-box" type="button" onClick={() => fileInputRef.current?.click()}>Selecionar planilha XLSX</button><input ref={fileInputRef} type="file" accept=".xlsx" hidden onChange={event => void selectFile(event)} /><button className="primary" type="button" onClick={() => void confirmImport()} disabled={loading || !validCount}>{loading ? "Processando..." : validCount ? `Importar ${validCount} linha(s) válida(s)` : "Confirmar importação"}</button></div>
     {validationRows.length > 0 && <div className="panel"><h2>Prévia dos dados</h2><div className="summary-grid"><Summary label="Linhas pendentes" value={validationRows.length} /><Summary label="Prontas para importar" value={validCount} /><Summary label="Com inconsistência" value={validationRows.filter(item => item.issues.length).length} strong /></div></div>}
     <EmployeeImportReport issues={importIssues} />
   </>;
@@ -3078,7 +3076,7 @@ function slugify(value: string) {
 }
 
 function AllocationDrawer({ item, onClose }: { item: DemoCostAllocation; onClose: () => void }) {
-  return <div className="drawer-backdrop" onClick={onClose}><aside className="drawer" onClick={e => e.stopPropagation()}><button className="ghost right" onClick={onClose}>Fechar</button><span className="eyebrow">Rateio detalhado</span><h2>{item.result_center.code}</h2><div className="detail-grid"><Summary label="Competência" value={item.competency} /><Summary label="Valor" value={money.format(item.amount)} /><Summary label="Categoria" value={item.category} /><Summary label="Status" value={item.status} /><Summary label="Origem" value={item.source} /><Summary label="Descrição" value={item.description} strong /></div></aside></div>;
+  return <div className="drawer-backdrop" onClick={onClose}><aside className="drawer" onClick={e => e.stopPropagation()}><button className="ghost right" onClick={onClose}>Fechar</button><span className="eyebrow">Rateio detalhado</span><h2>{item.result_center.code}</h2><div className="detail-grid"><Summary label="Competência" value={monthLabel(item.competency)} /><Summary label="Valor" value={money.format(item.amount)} /><Summary label="Categoria" value={item.category} /><Summary label="Status" value={item.status} /><Summary label="Origem" value={item.source} /><Summary label="Descrição" value={item.description} strong /></div></aside></div>;
 }
 
 export const PayrollPage = CostDistributionPage;

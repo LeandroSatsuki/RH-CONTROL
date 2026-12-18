@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "../components/InterfaceIcon";
 import { BulkEmployees, DailyRates, ratePayload } from "../components/BulkEmployees";
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
@@ -585,9 +586,9 @@ export function EmployeesPage({ token, user }: { token: string; user: User }) {
       <div><span className="eyebrow">Pessoas</span><h1>Colaboradores</h1><p>Base completa de pessoas, vínculos e custos estimados.</p></div>
       <div className="actions">
         {user.role === "ADMIN" && <button className="primary" onClick={() => setOpen(!open)} disabled={!selectableCompanies.length}>{open ? "Cancelar" : "Novo colaborador"}</button>}
-        {user.role === "ADMIN" && <button className="secondary" onClick={() => void downloadImportTemplate()}>Baixar modelo</button>}
-        {user.role === "ADMIN" && <button className="secondary" onClick={() => importInputRef.current?.click()}>Importar Excel</button>}
-        <button className="secondary" onClick={() => void exportEmployees()}>Exportar</button>
+        {user.role === "ADMIN" && <button className="secondary" onClick={() => void downloadImportTemplate()}><InterfaceIcon name="download" />Baixar modelo</button>}
+        {user.role === "ADMIN" && <button className="secondary" onClick={() => importInputRef.current?.click()}><InterfaceIcon name="update" />Importar Excel</button>}
+        <button className="secondary" onClick={() => void exportEmployees()}><InterfaceIcon name="download" />Exportar</button>
         <input ref={importInputRef} type="file" accept=".xlsx" hidden onChange={event => void importEmployees(event)} />
       </div>
     </div>
@@ -595,11 +596,11 @@ export function EmployeesPage({ token, user }: { token: string; user: User }) {
     <SuccessMessage message={success} />
     <EmployeeImportReport issues={importIssues} />
 
-    <div className="panel filters-panel">
-      <input placeholder="Buscar por nome, CPF ou matrícula" value={query} onChange={event => setQuery(event.target.value)} />
-      <select value={centerFilter} onChange={event => setCenterFilter(event.target.value)}><option value="">Todos os CRs</option>{filterCenters.map(item => <option key={item.code}>{item.code}</option>)}</select>
-      <select value={typeFilter} onChange={event => setTypeFilter(event.target.value)}><option value="">Todas as modalidades</option>{filterTypes.map(item => <option key={item.name}>{item.name}</option>)}</select>
-      <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="">Todos os status</option><option value="ACTIVE">Ativo</option><option value="ON_LEAVE">Afastado</option><option value="INACTIVE">Inativo</option></select>
+    <div className="panel filters-panel filter-bar">
+      <label>Buscar<input placeholder="Buscar por nome, CPF ou matrícula" value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <label>Centro de Resultado<select value={centerFilter} onChange={event => setCenterFilter(event.target.value)}><option value="">Todos os CRs</option>{filterCenters.map(item => <option key={item.code}>{item.code}</option>)}</select></label>
+      <label>Modalidade<select value={typeFilter} onChange={event => setTypeFilter(event.target.value)}><option value="">Todas as modalidades</option>{filterTypes.map(item => <option key={item.name}>{item.name}</option>)}</select></label>
+      <label>Status<select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="">Todos os status</option><option value="ACTIVE">Ativo</option><option value="ON_LEAVE">Afastado</option><option value="INACTIVE">Inativo</option></select></label>
     </div>
     <p className="note">Visualização da empresa <strong>{selectedCompany.name}</strong>.</p>
 
@@ -924,7 +925,7 @@ function EmployeeDrawer({
         <button className="secondary" onClick={() => void inactivateEmployee()} disabled={saving}>{employee.status === "INACTIVE" ? "Reativar" : "Inativar"}</button>
         <button className="secondary" onClick={() => setEditing(true)}>Transferir CR</button>
         <button className="primary" onClick={() => setTransitionOpen(true)} disabled={saving}>{employee.status === "INACTIVE" ? "Criar novo vínculo" : "Alterar vínculo/modalidade"}</button>
-        <button className="danger" onClick={() => { setDeleteError(""); setDeleteOpen(true); }} disabled={saving}>Excluir</button>
+        <button className="danger" onClick={() => { setDeleteError(""); setDeleteOpen(true); }} disabled={saving}><InterfaceIcon name="trash" />Excluir</button>
       </> : <button className="secondary" onClick={() => onAction("Seu perfil possui acesso somente para consulta.")}>Solicitar alteração</button>}
     </div>
     {deactivationContracts && <MeiDeactivationModal name={employee.employee.full_name} contracts={deactivationContracts}
@@ -1000,7 +1001,7 @@ function EmployeeDrawer({
         {pixMessage && <p className="field-feedback error">{pixMessage}</p>}
         {textMessage && <p className="field-feedback error">{textMessage}</p>}
       </div>
-      <button className="primary" disabled={saving}>{saving ? "Salvando..." : "Salvar cadastro"}</button>
+      <button className="primary" disabled={saving}><InterfaceIcon name="save" />{saving ? "Salvando..." : "Salvar cadastro"}</button>
     </form>}
     <div className="detail-grid">
       <Info label="CPF/CNPJ" value={formatDocument(employee.employee.cpf)} />
@@ -1108,7 +1109,7 @@ function EmploymentTransitionModal({
         <label>Ajuda de custo<input type="number" min="0" step="0.01" value={costAid} onChange={event => setCostAid(event.target.value)} /></label>
         <fieldset className="span-2 benefits-fieldset"><legend>Benefícios do novo vínculo</legend>{["Vale transporte", "Alimentação", "Cesta básica", "Plano de saúde", "Plano odontológico", "Seguro de vida", "Ajuda de custo"].map(benefit => <label className="check" key={benefit}><input type="checkbox" checked={benefits.includes(benefit)} onChange={event => setBenefits(current => event.target.checked ? [...current, benefit] : current.filter(item => item !== benefit))} /> {benefit}</label>)}<DailyRates benefits={benefits} values={rates} change={patch => setRates(current => ({ ...current, ...patch }))} /></fieldset>
         <label className="span-2">Observação da transição<textarea rows={2} value={notes} onChange={event => setNotes(upperText(event.target.value))} placeholder="Motivo ou referência da contratação" /></label>
-        <div className="actions span-2"><button type="button" className="secondary" onClick={onClose}>Cancelar</button><button className="primary" disabled={saving || !availableTypes.length}>{saving ? "Alterando..." : "Confirmar novo vínculo"}</button></div>
+        <div className="actions span-2"><button type="button" className="secondary" onClick={onClose}>Cancelar</button><button className="primary" disabled={saving || !availableTypes.length}><InterfaceIcon name="check" />{saving ? "Alterando..." : "Confirmar novo vínculo"}</button></div>
       </form>
     </section>
   </div>;
@@ -1144,7 +1145,7 @@ function QuickJobModal({ value, onChange, onSave, onClose }: { value: string; on
         </label>
         <div className="actions movement-modal-actions">
           <button className="secondary" type="button" onClick={onClose}>Cancelar</button>
-          <button className="primary" type="button" onClick={onSave}>Salvar</button>
+          <button className="primary" type="button" onClick={onSave}><InterfaceIcon name="save" />Salvar</button>
         </div>
       </div>
     </section>

@@ -4,6 +4,8 @@ import { ErrorMessage, SuccessMessage } from "../components/Feedback";
 import { useDemoScope } from "../context/DemoScope";
 import { DashboardResponseDemo, IndicatorSummary } from "../mocks/demoTypes";
 import { ResultCenter } from "../types";
+import { InterfaceIcon } from "../components/InterfaceIcon";
+import { CompetencyPicker } from "../components/CompetencyPicker";
 import { currentCompetency } from "../competencies";
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -74,37 +76,6 @@ function fillMonths(values: number[]) {
   return months.map((_, index) => Number((values[index] ?? 0).toFixed(2)));
 }
 
-function monthHeader(value: string) {
-  const [year, month] = value.split("-");
-  return `${monthName(Number(month))}/${year}`;
-}
-
-function buildCompetencies(year: number) {
-  return Array.from({ length: 12 }, (_, index) => {
-    const month = index + 1;
-    const id = `${year}-${String(month).padStart(2, "0")}`;
-    return { id, label: monthHeader(id) };
-  });
-}
-
-function monthName(month: number) {
-  return [
-    "",
-    "Janeiro",
-    "Fevereiro",
-    "Março",
-    "Abril",
-    "Maio",
-    "Junho",
-    "Julho",
-    "Agosto",
-    "Setembro",
-    "Outubro",
-    "Novembro",
-    "Dezembro"
-  ][month] ?? "";
-}
-
 function emptySheet(code: string, name: string, year: number): IndicatorSheetData {
   const zeroRows = (labels: string[]) => labels.map(label => ({ label, values: fillMonths([]), total: 0 }));
   return {
@@ -158,7 +129,6 @@ export function IndicatorsPage({ token }: { token: string }) {
   const [financeSaving, setFinanceSaving] = useState(false);
   const [financeMessage, setFinanceMessage] = useState("");
   const selectedYear = Number(competency.split("-")[0]) || new Date().getFullYear();
-  const competencies = useMemo(() => buildCompetencies(selectedYear), [selectedYear]);
 
   useEffect(() => {
     setFinanceDrafts({});
@@ -349,7 +319,7 @@ export function IndicatorsPage({ token }: { token: string }) {
           </div>
           <div className="indicator-header-actions">
             <span className="indicator-chip">{metricLabel}</span>
-            {financeEditMode && !presentation && <button className="primary" onClick={() => void saveFinance()} disabled={financeSaving}>{financeSaving ? "Salvando…" : "Salvar indicadores"}</button>}
+            {financeEditMode && !presentation && <button className="primary" onClick={() => void saveFinance()} disabled={financeSaving}><InterfaceIcon name="save" />{financeSaving ? "Salvando…" : "Salvar indicadores"}</button>}
             {!presentation && (
               <button
                 type="button"
@@ -367,7 +337,7 @@ export function IndicatorsPage({ token }: { token: string }) {
                 onClick={() => setFinanceEditMode(value => !value)}
                 aria-label="Alternar edição de Custo / Faturamento"
               >
-                ✎
+                <InterfaceIcon name="edit" />
               </button>
             )}
           </div>
@@ -550,14 +520,7 @@ export function IndicatorsPage({ token }: { token: string }) {
     <PageShell title="Indicadores" subtitle={`Leitura da competência por Centro de Resultado na empresa ${selectedCompany.name}.`} error={error}>
       <div className="panel indicator-topbar">
         <div className="indicator-topbar-head">
-          <select aria-label="Ano dos indicadores" value={selectedYear} onChange={event => setCompetency(`${event.target.value}-01`)}>
-            {[new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1].map(year => <option key={year} value={year}>{year}</option>)}
-          </select>
-          <div className="indicator-tabs">
-            {competencies.map(item => (
-              <button key={item.id} className={competency === item.id ? "active" : ""} onClick={() => setCompetency(item.id)}>{item.label}</button>
-            ))}
-          </div>
+          <CompetencyPicker value={competency} onChange={setCompetency} />
           <button type="button" className="secondary indicator-present-all" onClick={() => setPresentationTarget("all")}>
             Apresentar todos
           </button>

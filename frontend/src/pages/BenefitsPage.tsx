@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "../components/InterfaceIcon";
 import { useEffect, useMemo, useState } from "react";
 import { jsPDF } from "jspdf";
 import { api } from "../api";
@@ -5,7 +6,8 @@ import { downloadExcel } from "../excel";
 import { useDemoScope } from "../context/DemoScope";
 import { Empty, ErrorMessage, SuccessMessage } from "../components/Feedback";
 import { demoBenefitDefinitions } from "../mocks/demoData";
-import { currentCompetency, operationalCompetencies } from "../competencies";
+import { CompetencyPicker, monthLabel } from "../components/CompetencyPicker";
+import { currentCompetency } from "../competencies";
 import { DemoBenefitDefinition, DemoBenefitDistribution, DemoClosing, DemoEmployee } from "../mocks/demoTypes";
 import { EmploymentType, ResultCenter, User } from "../types";
 
@@ -564,11 +566,11 @@ function BenefitWorkbench({ token, user, initialCode, initialMonth }: BenefitPro
           <div>
             <span className="eyebrow">Exportação</span>
             <h2>{lastExportBatch.benefitName}</h2>
-            <p>Lote confirmado para {lastExportBatch.competency}. Baixe agora a planilha ou o PDF.</p>
+            <p>Lote confirmado para {monthLabel(lastExportBatch.competency)}. Baixe agora a planilha ou o PDF.</p>
           </div>
           <div className="actions">
-            <button className="secondary" type="button" onClick={() => void exportBenefitExcel(lastExportBatch)}>Baixar Excel</button>
-            <button className="secondary" type="button" onClick={() => exportBenefitPdf(lastExportBatch)}>Baixar PDF</button>
+            <button className="secondary" type="button" onClick={() => void exportBenefitExcel(lastExportBatch)}><InterfaceIcon name="download" />Baixar Excel</button>
+            <button className="secondary" type="button" onClick={() => exportBenefitPdf(lastExportBatch)}><InterfaceIcon name="download" />Baixar PDF</button>
           </div>
         </div>
       )}
@@ -581,41 +583,38 @@ function BenefitWorkbench({ token, user, initialCode, initialMonth }: BenefitPro
       </div>
 
       <div className="panel benefits-filter-shell">
-        <div className="filters-panel benefits-filters">
-          <select value={draft.competency} onChange={event => setDraft(current => ({ ...current, competency: event.target.value }))} disabled={Boolean(appliedFilter)}>
-            {!operationalCompetencies.some(item => item.id === draft.competency) && <option value={draft.competency}>{draft.competency}</option>}
-            {operationalCompetencies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
-          <select value={draft.benefitCode} onChange={event => setDraft(current => ({ ...current, benefitCode: event.target.value }))} disabled={Boolean(appliedFilter)}>
+        <div className="filters-panel benefits-filters filter-bar">
+          <CompetencyPicker value={draft.competency} onChange={competency => setDraft(current => ({ ...current, competency }))} disabled={Boolean(appliedFilter)} />
+          <label>Benefício<select value={draft.benefitCode} onChange={event => setDraft(current => ({ ...current, benefitCode: event.target.value }))} disabled={Boolean(appliedFilter)}>
             {benefits.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}
-          </select>
-          <select value={draft.source} onChange={event => setDraft(current => ({ ...current, source: event.target.value as "Lote" | "Individual" }))} disabled={Boolean(appliedFilter)}>
+          </select></label>
+          <label>Distribuição<select value={draft.source} onChange={event => setDraft(current => ({ ...current, source: event.target.value as "Lote" | "Individual" }))} disabled={Boolean(appliedFilter)}>
             <option value="Lote">Lote</option>
             <option value="Individual">Individual</option>
-          </select>
-          <select value={draft.type} onChange={event => setDraft(current => ({ ...current, type: event.target.value }))} disabled={Boolean(appliedFilter)}>
+          </select></label>
+          <label>Modalidade<select value={draft.type} onChange={event => setDraft(current => ({ ...current, type: event.target.value }))} disabled={Boolean(appliedFilter)}>
             <option value="">Todas as modalidades</option>
             {types.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}
-          </select>
-          <select value={draft.center} onChange={event => setDraft(current => ({ ...current, center: event.target.value }))} disabled={Boolean(appliedFilter)}>
+          </select></label>
+          <label>Centro de Resultado<select value={draft.center} onChange={event => setDraft(current => ({ ...current, center: event.target.value }))} disabled={Boolean(appliedFilter)}>
             <option value="">Todos os CRs</option>
             {centers.map(item => <option key={item.id} value={item.code}>{item.code}</option>)}
-          </select>
-          <select value={draft.state} onChange={event => setDraft(current => ({ ...current, state: event.target.value }))} disabled={Boolean(appliedFilter)}>
-            <option value="">Todos os UF</option>
+          </select></label>
+          <label>UF<select value={draft.state} onChange={event => setDraft(current => ({ ...current, state: event.target.value }))} disabled={Boolean(appliedFilter)}>
+            <option value="">Todas as UFs</option>
             {Array.from(new Set(employees.map(item => item.state).filter(Boolean))).map(state => <option key={state} value={state}>{state}</option>)}
-          </select>
-          <input value={draft.supervisor} onChange={event => setDraft(current => ({ ...current, supervisor: event.target.value }))} placeholder="Supervisor opcional" disabled={Boolean(appliedFilter)} />
-          <input value={draft.query} onChange={event => setDraft(current => ({ ...current, query: event.target.value }))} placeholder="Buscar colaborador" disabled={Boolean(appliedFilter)} />
+          </select></label>
+          <label>Supervisor<input value={draft.supervisor} onChange={event => setDraft(current => ({ ...current, supervisor: event.target.value }))} placeholder="Supervisor opcional" disabled={Boolean(appliedFilter)} /></label>
+          <label>Buscar<input value={draft.query} onChange={event => setDraft(current => ({ ...current, query: event.target.value }))} placeholder="Buscar colaborador" disabled={Boolean(appliedFilter)} /></label>
           {!appliedFilter ? (
-            <button className="primary" type="button" onClick={applyFilter} disabled={loading || readOnly}>OK</button>
+            <button className="primary" type="button" onClick={applyFilter} disabled={loading || readOnly}><InterfaceIcon name="check" />Aplicar filtros</button>
           ) : (
-            <button className="secondary" type="button" onClick={clearFilter}>Editar filtro</button>
+            <button className="secondary" type="button" onClick={clearFilter}><InterfaceIcon name="edit" />Editar filtro</button>
           )}
         </div>
         {appliedFilter && (
           <p className="note">
-            Filtro travado para {activeBenefit?.name ?? "-"} em {operationalCompetencies.find(item => item.id === appliedFilter.competency)?.label ?? appliedFilter.competency}.
+            Filtro travado para {activeBenefit?.name ?? "-"} em {monthLabel(appliedFilter.competency)}.
             Agora você pode marcar e desmarcar colaboradores antes de confirmar.
           </p>
         )}
@@ -633,7 +632,7 @@ function BenefitWorkbench({ token, user, initialCode, initialMonth }: BenefitPro
       />}
 
       {!appliedFilter ? (
-        <div className="panel"><p>Escolha os filtros acima e clique em <strong>OK</strong> para listar os colaboradores.</p></div>
+        <div className="panel"><p>Escolha os filtros acima e clique em <strong>Aplicar filtros</strong> para listar os colaboradores.</p></div>
       ) : (
         <>
           <div className="panel benefits-workbench">
@@ -646,7 +645,7 @@ function BenefitWorkbench({ token, user, initialCode, initialMonth }: BenefitPro
                 <button className="secondary" type="button" onClick={cancelOperation}>Cancelar operação</button>
                 <button className="secondary" type="button" onClick={selectAll}>Selecionar todos</button>
                 <button className="secondary" type="button" onClick={clearSelection}>Limpar seleção</button>
-                <button className="primary" type="button" onClick={() => setConfirmOpen(true)} disabled={readOnly || !selectedEmployeeRows.length || !activeBenefit}>Confirmar distribuição</button>
+                <button className="primary" type="button" onClick={() => setConfirmOpen(true)} disabled={readOnly || !selectedEmployeeRows.length || !activeBenefit}><InterfaceIcon name="check" />Confirmar distribuição</button>
               </div>
             </div>
 
@@ -697,7 +696,7 @@ function BenefitWorkbench({ token, user, initialCode, initialMonth }: BenefitPro
             <div className="selected-panel-head">
               <h2>Selecionados</h2>
               <div className="selected-panel-actions">
-                <button className="secondary" type="button" onClick={() => setAddPanelOpen(current => !current)}>Adicionar colaborador</button>
+                <button className="secondary" type="button" onClick={() => setAddPanelOpen(current => !current)}><InterfaceIcon name="plus" />Adicionar colaborador</button>
                 <span>Use o X para remover da relação</span>
               </div>
             </div>
@@ -714,7 +713,7 @@ function BenefitWorkbench({ token, user, initialCode, initialMonth }: BenefitPro
                     }
                   }}
                 />
-                <button className="primary" type="button" onClick={addEmployeeByQuery}>Adicionar</button>
+                <button className="primary" type="button" onClick={addEmployeeByQuery}><InterfaceIcon name="plus" />Adicionar</button>
               </div>
             )}
             {addPanelOpen && employeeQuery.trim() && (
@@ -852,7 +851,7 @@ function BenefitWorkbench({ token, user, initialCode, initialMonth }: BenefitPro
           <label>Descrição da distribuição<textarea rows={3} value={description} onChange={event => setDescription(event.target.value)} placeholder="Ex.: vale transporte adicional para turno noturno" /></label>
           <div className="actions">
             <button className="secondary" type="button" onClick={() => setConfirmOpen(false)}>Cancelar</button>
-            <button className="primary" type="button" onClick={() => void confirmDistribution()} disabled={saving || readOnly}>Confirmar agora</button>
+            <button className="primary" type="button" onClick={() => void confirmDistribution()} disabled={saving || readOnly}><InterfaceIcon name="check" />Confirmar agora</button>
           </div>
         </div></div>
       )}
@@ -911,7 +910,7 @@ function GeneratedBenefitRecords({
         </>}
         <td><input disabled={readOnly} value={item.description} onChange={event => onPatch(item.id, { description: event.target.value })} /></td>
         <td><strong>{money.format(item.amount)}</strong></td>
-        <td className="actions"><button className="secondary" type="button" disabled={readOnly || saving} onClick={() => onSave(item)}>Salvar</button><button className="secondary danger" type="button" disabled={readOnly || saving} onClick={() => onRemove(item)}>Remover</button></td>
+        <td className="actions"><button className="secondary" type="button" disabled={readOnly || saving} onClick={() => onSave(item)}><InterfaceIcon name="save" />Salvar</button><button className="secondary danger" type="button" disabled={readOnly || saving} onClick={() => onRemove(item)}>Remover</button></td>
       </tr>)}
     </tbody></table>{!items.length && <Empty>Nenhum lançamento gerado para este benefício na competência.</Empty>}</div>
   </div>;

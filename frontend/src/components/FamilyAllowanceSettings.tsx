@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { User } from "../types";
@@ -23,6 +24,6 @@ export function FamilyAllowanceSettings({ token, user }: { token: string; user: 
   }
   return <section className="panel"><h2>Salário-família — configuração global</h2><p className="note">Marque a elegibilidade no colaborador. O valor passa a valer na data inicial para todas as empresas; não integra o Custo/Folha. Cadastre uma nova vigência para reajustes.</p><ErrorMessage message={error} /><SuccessMessage message={success} />
     <table><thead><tr><th>Vigência inicial</th><th>Valor</th></tr></thead><tbody>{rates.map(rate => <tr key={rate.effective_date}><td>{rate.effective_date.split("-").reverse().join("/")}</td><td>{rate.amount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td></tr>)}</tbody></table>
-    {user.role === "ADMIN" && <div className="form-grid compact"><label>Data inicial<input type="date" value={date} onChange={event => setDate(event.target.value)} /></label><label>Valor<input type="number" min="0" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} /></label><button type="button" className="primary" disabled={busy} onClick={() => void save()}>Adicionar vigência</button></div>}
+    {user.role === "ADMIN" && <div className="form-grid compact"><label>Data inicial<input type="date" value={date} onChange={event => setDate(event.target.value)} /></label><label>Valor<input type="number" min="0" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} /></label><button type="button" className="primary" disabled={busy} onClick={() => void save()}><InterfaceIcon name="plus" />Adicionar vigência</button></div>}
   </section>;
 }

@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 import { FormEvent, useState } from "react";
 
 interface DeleteConfirmationModalProps {
@@ -45,7 +46,7 @@ export function DeleteConfirmationModal({
         {error && <p className="field-feedback error">{error}</p>}
         <div className="actions movement-modal-actions">
           <button className="secondary" type="button" onClick={onCancel} disabled={busy}>Cancelar</button>
-          <button className="danger" type="submit" disabled={busy || !password}>{busy ? "Excluindo..." : "Excluir definitivamente"}</button>
+          <button className="danger" type="submit" disabled={busy || !password}><InterfaceIcon name="trash" />{busy ? "Excluindo..." : "Excluir definitivamente"}</button>
         </div>
       </form>
     </section>

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { InterfaceIcon } from "../components/InterfaceIcon";
+import { CompetencyPicker } from "../components/CompetencyPicker";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { useDemoScope } from "../context/DemoScope";
 import { Empty, ErrorMessage, SuccessMessage } from "../components/Feedback";
 import { DemoBenefitDistribution, DemoEmployee, DemoMovement, PayrollRow } from "../mocks/demoTypes";
-import { currentCompetency, operationalCompetencies } from "../competencies";
+import { currentCompetency } from "../competencies";
 import { EmploymentType, ResultCenter, User } from "../types";
 import { activeDuring, monthDates } from "../competencyCalculations";
 
@@ -140,7 +142,7 @@ export function ReportMakerPage({ token, user }: { token: string; user: User }) 
   const [centers, setCenters] = useState<ResultCenter[]>([]);
   const [types, setTypes] = useState<EmploymentType[]>([]);
   const [selectedFields, setSelectedFields] = useState<SelectedField[]>(defaultSelectedFields("Custo / Folha"));
-  const [groupBy, setGroupBy] = useState("payroll_center");
+  const [groupBy, setGroupBy] = useState(defaultGroupField("Custo / Folha"));
   const [filterCenter, setFilterCenter] = useState("");
   const [filterState, setFilterState] = useState("");
   const [filterType, setFilterType] = useState("");
@@ -152,7 +154,9 @@ export function ReportMakerPage({ token, user }: { token: string; user: User }) 
   const [activeTemplateId, setActiveTemplateId] = useState<number | null>(null);
   const [templateSearch, setTemplateSearch] = useState("");
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
-  const applyingTemplate = useRef(false);
+  const [choosing, setChoosing] = useState(false);
+  const [modelsOpen, setModelsOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
@@ -186,14 +190,27 @@ export function ReportMakerPage({ token, user }: { token: string; user: User }) 
 
   useEffect(() => { void load(); }, [competency, token, selectedCompany.id]);
 
-  useEffect(() => {
-    if (applyingTemplate.current) {
-      applyingTemplate.current = false;
-      return;
-    }
-    setSelectedFields(defaultSelectedFields(source));
-    setGroupBy(defaultGroupField(source));
-  }, [source]);
+  function clearFilters() {
+    setFilterCenter("");
+    setFilterType("");
+    setFilterState("");
+    setFilterBenefit("");
+    setQuery("");
+  }
+
+  function changeSource(next: SourceName) {
+    setSource(next);
+    setError("");
+    setSuccess("");
+    setSelectedFields(defaultSelectedFields(next));
+    setGroupBy(defaultGroupField(next));
+    setActiveTemplateId(null);
+    setTemplateName("Relatório customizado");
+    setFieldSearch("");
+    setChoosing(false);
+    setModelsOpen(false);
+    clearFilters();
+  }
 
   const sourceRows = useMemo(() => getSourceRows(source, employees, movements, benefits, payroll, competency), [benefits, competency, employees, movements, payroll, source]);
   const filteredRows = useMemo(() => sourceRows.filter(row => applyFilters(row, { filterCenter, filterState, filterType, filterBenefit, query })), [filterBenefit, filterCenter, filterState, filterType, query, sourceRows]);
@@ -224,24 +241,22 @@ export function ReportMakerPage({ token, user }: { token: string; user: User }) 
 
   function moveField(id: string, direction: -1 | 1) {
     setSelectedFields(current => {
-      const index = current.findIndex(item => item.id === id);
-      const target = index + direction;
-      if (index < 0 || target < 0 || target >= current.length) return current;
+      const visible = current.filter(field => field.id !== groupBy);
+      const index = visible.findIndex(item => item.id === id);
+      const neighbor = visible[index + direction];
+      if (index < 0 || !neighbor) return current;
       const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
+      const a = current.indexOf(visible[index]);
+      const b = current.indexOf(neighbor);
+      [next[a], next[b]] = [next[b], next[a]];
       return next;
     });
   }
 
   function resetBuilder() {
-    setSelectedFields(defaultSelectedFields(source));
-    setGroupBy(defaultGroupField(source));
-    setFilterCenter("");
-    setFilterState("");
-    setFilterType("");
-    setFilterBenefit("");
-    setQuery("");
-    setActiveTemplateId(null);
+    changeSource(source);
+    setFiltersOpen(false);
+    setTemplateSearch("");
   }
 
   function saveTemplate() {
@@ -249,6 +264,7 @@ export function ReportMakerPage({ token, user }: { token: string; user: User }) 
       setError("Seu perfil possui acesso somente para consulta.");
       return;
     }
+    setError("");
     setTemplateModalOpen(true);
   }
 
@@ -270,15 +286,20 @@ export function ReportMakerPage({ token, user }: { token: string; user: User }) 
     try {
       await saveTemplates(next);
       setActiveTemplateId(item.id);
-      setSuccess("Template salvo no servidor para uso futuro.");
+      setSuccess("Modelo salvo no servidor.");
       setTemplateModalOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível salvar o template.");
+      setError(err instanceof Error ? err.message : "Não foi possível salvar o modelo.");
     }
   }
 
   function loadTemplate(template: ReportTemplate) {
-    applyingTemplate.current = true;
+    setModelsOpen(false);
+    setSuccess("");
+    setChoosing(false);
+    setFieldSearch("");
+    setTemplateSearch("");
+    setFiltersOpen(Object.values(template.filters).some(Boolean));
     setActiveTemplateId(template.id);
     setTemplateName(template.name);
     setSource(template.source);
@@ -296,15 +317,15 @@ export function ReportMakerPage({ token, user }: { token: string; user: User }) 
       await saveTemplates(templates.filter(item => item.id !== id));
       if (activeTemplateId === id) setActiveTemplateId(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível excluir o template.");
+      setError(err instanceof Error ? err.message : "Não foi possível excluir o modelo.");
     }
   }
 
   const filteredTemplates = useMemo(() => templates.filter(template => matchesTemplateQuery(template, templateSearch)), [templateSearch, templates]);
 
   function applyAwayPreset() {
-    applyingTemplate.current = true;
-    setSource("Afastamentos");
+    changeSource("Afastamentos");
+    setFiltersOpen(true);
     setTemplateName("Relatório financeiro de afastamentos");
     setFilterType("afastamento");
     setGroupBy("abs_center");
@@ -319,157 +340,165 @@ export function ReportMakerPage({ token, user }: { token: string; user: User }) 
   }
 
   const groupField = fieldLibrary.find(item => item.id === groupBy) ?? fieldLibrary[0];
-  const sourceFields = fieldLibrary.filter(field => field.source === source && normalizeText(field.label).includes(normalizeText(fieldSearch)));
-  const activeFilterCount = [filterCenter, filterState, filterType, filterBenefit, query].filter(Boolean).length;
+  const available = fieldLibrary.filter(field => field.source === source);
+  const sourceFields = available.filter(field => normalizeText(field.label).includes(normalizeText(fieldSearch)));
+  const events = source === "Afastamentos" || source === "Movimentações";
+  const showState = source === "Colaboradores" || source === "Benefícios";
+  const typeLabel = events ? "Tipo de movimentação" : "Modalidade";
+  const options = (values: string[], current: string) => Array.from(new Set([...values, current].filter(Boolean))).sort((a,b) => a.localeCompare(b,"pt-BR"));
+  const typeOptions = options(events ? movements.filter(row => source === "Movimentações" || ["afastamento","atestado","férias"].includes(row.type)).map(row => row.type) : types.map(type => type.name), filterType);
+  const applied = [
+    { label: "Busca", value: query, reset: setQuery },
+    { label: "Centro de Resultado", value: filterCenter, reset: setFilterCenter },
+    { label: typeLabel, value: filterType, reset: setFilterType },
+    { label: "UF", value: filterState, reset: setFilterState },
+    { label: "Benefício", value: filterBenefit, reset: setFilterBenefit }
+  ].filter(item => item.value);
   const activeTemplate = templates.find(template => template.id === activeTemplateId);
 
   return (
     <div className="report-maker-page">
       <div className="page-title compact-title">
         <div>
-          <span className="eyebrow">Analytics</span>
           <h1>Relatório Maker</h1>
-          <p>Escolha a fonte, monte as colunas, refine os dados e acompanhe a prévia em tempo real.</p>
+          <p>{selectedCompany.name} · {activeTemplate ? "Base: " + activeTemplate.name : templateName}</p>
         </div>
         <div className="actions">
-          <button className="ghost compact-button" type="button" onClick={resetBuilder}>Limpar</button>
-          <button className="secondary compact-button" type="button" onClick={applyAwayPreset}>Modelo de afastamentos</button>
-          <button className="primary" type="button" onClick={saveTemplate}>Salvar modelo</button>
+          <button className="secondary" type="button" onClick={resetBuilder}><InterfaceIcon name="plus" />Novo relatório</button>
+          <button className="secondary" type="button" aria-expanded={modelsOpen} onClick={() => setModelsOpen(!modelsOpen)}>Abrir modelo</button>
+          {user.role === "ADMIN" && <button className="primary" type="button" onClick={saveTemplate}><InterfaceIcon name="save" />Salvar modelo</button>}
         </div>
       </div>
       <ErrorMessage message={error} />
       <SuccessMessage message={success} />
-
-      <section className="panel maker-commandbar">
-        <label>Fonte de dados<select value={source} onChange={event => setSource(event.target.value as SourceName)}>
-          {sourceNames.map(item => <option key={item} value={item}>{item}</option>)}
-        </select></label>
-        <label>Competência<select value={competency} onChange={event => setCompetency(event.target.value)}>{operationalCompetencies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-        <label>Buscar modelo<input value={templateSearch} onChange={event => setTemplateSearch(event.target.value)} placeholder="Digite parte do nome" /></label>
-        <label className="maker-model-select">Modelo salvo<select
-          value={activeTemplateId ?? ""}
-          onChange={event => {
-            const chosen = templates.find(template => String(template.id) === event.target.value);
-            if (chosen) loadTemplate(chosen);
-          }}
-        ><option value="">Novo relatório</option>{filteredTemplates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}</select></label>
-        <div className="maker-context"><span>{selectedCompany.name}</span><strong>{activeTemplate?.name ?? "Rascunho não salvo"}</strong></div>
+      {modelsOpen && <section className="panel maker-library">
+        <label>Buscar modelo<input value={templateSearch} onChange={event => setTemplateSearch(event.target.value)} placeholder="Nome, campo ou filtro" /></label>
+        <button className="secondary" type="button" onClick={applyAwayPreset}>Modelo de afastamentos</button>
+        <div className="report-template-list">
+          {filteredTemplates.map(template => <div key={template.id} className="report-template-item">
+            <div><strong>{template.name}</strong><span>{template.source} · {fieldLibrary.find(field => field.id === template.groupBy)?.label}</span></div>
+            <div className="actions">
+              <button type="button" className="secondary" onClick={() => loadTemplate(template)}>Abrir</button>
+              {user.role === "ADMIN" && <button type="button" className="danger" onClick={() => void deleteTemplate(template.id)}><InterfaceIcon name="trash" />Excluir</button>}
+            </div>
+          </div>)}
+          {!filteredTemplates.length && <Empty>{templateSearch ? "Nenhum modelo encontrado." : "Você ainda não tem modelos salvos."}</Empty>}
+        </div>
+        <small>Ao abrir um modelo, a competência selecionada na tela é mantida.</small>
+      </section>}
+      <section className="panel maker-scope">
+        <div className="maker-source filter-bar">
+          <label>Fonte de dados<select value={source} onChange={event => changeSource(event.target.value as SourceName)}>
+            {sourceNames.map(item => <option key={item}>{item}</option>)}
+          </select></label>
+          <CompetencyPicker value={competency} onChange={setCompetency} />
+          <label>Agrupar por<select value={groupBy} onChange={event => setGroupBy(event.target.value)}>{available.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}</select></label>
+          <button className="secondary" type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>{filtersOpen ? "Ocultar filtros" : "Filtros"}{applied.length ? " (" + applied.length + ")" : ""}</button>
+        </div>
+        {filtersOpen && <div className="maker-criteria filter-bar">
+          <label>Buscar<input value={query} onChange={event => setQuery(event.target.value)} placeholder="Nome, código ou descrição" /></label>
+          <label>Centro de Resultado<select value={filterCenter} onChange={event => setFilterCenter(event.target.value)}><option value="">Todos os CRs</option>
+            {filterCenter && !centers.some(c => c.code === filterCenter) && <option>{filterCenter}</option>}
+            {centers.map(center => <option key={center.id} value={center.code}>{center.code} — {center.name}</option>)}</select></label>
+          <label>{typeLabel}<select value={filterType} onChange={event => setFilterType(event.target.value)}><option value="">{events ? "Todos os tipos" : "Todas as modalidades"}</option>{typeOptions.map(type => <option key={type}>{type}</option>)}</select></label>
+          {(showState || filterState) && <label>UF<select value={filterState} onChange={event => setFilterState(event.target.value)}><option value="">Todas as UFs</option>{options(source === "Benefícios" ? benefits.map(row => row.state) : employees.map(row => row.state),filterState).map(state => <option key={state}>{state}</option>)}</select></label>}
+          {(source === "Benefícios" || filterBenefit) && <label>Benefício<select value={filterBenefit} onChange={event => setFilterBenefit(event.target.value)}><option value="">Todos os benefícios</option>{options(benefits.map(item => item.benefit_name),filterBenefit).map(name => <option key={name}>{name}</option>)}</select></label>}
+        </div>}
+        {!!applied.length && <div className="maker-applied">
+          {applied.map(item => <button key={item.label} type="button" onClick={() => item.reset("")} aria-label={`Remover filtro ${item.label}: ${item.value}`}>{item.label}: {item.value} ×</button>)}
+          <button type="button" onClick={clearFilters}>Limpar filtros</button>
+        </div>}
       </section>
 
-      <div className="maker-stats" aria-label="Resumo do relatório">
-        <div><span>Registros</span><strong>{filteredRows.length}</strong></div>
-        <div><span>Grupos</span><strong>{previewRows.length}</strong></div>
-        <div><span>Colunas</span><strong>{outputFields.length + 1}</strong></div>
-        <div><span>Filtros ativos</span><strong>{activeFilterCount}</strong></div>
-        <div className="strong"><span>Total</span><strong>{formatReportTotal(source, reportTotal)}</strong></div>
-      </div>
-
-      <div className="maker-workbench">
-        <aside className="panel maker-fields-panel">
-          <div className="maker-panel-title"><div><span>1</span><strong>Campos</strong></div><small>{sourceFields.length} disponíveis</small></div>
-          <input className="compact-input" value={fieldSearch} onChange={event => setFieldSearch(event.target.value)} placeholder="Buscar campo" />
-          <div className="maker-field-list">
-            {sourceFields.map(field => {
-              const selected = selectedFields.some(item => item.id === field.id);
-              return <button key={field.id} type="button" className={selected ? "selected" : ""} onClick={() => selected ? removeField(field.id) : addField(field.id)}>
-                <span><strong>{field.label}</strong><small>{field.display === "currency" ? "Moeda" : field.display === "number" ? "Número" : "Texto"}</small></span>
-                <b>{selected ? "✓" : "+"}</b>
-              </button>;
-            })}
+      <div className="maker-studio">
+        <aside className="panel maker-editor">
+          <div className="maker-editor-title"><h2>Colunas</h2>
+            <button type="button" className="secondary" aria-expanded={choosing} onClick={() => { setChoosing(!choosing); setFieldSearch(""); }}>{choosing ? "Concluir" : "+ Adicionar"}</button>
           </div>
+          {choosing ? <>
+            <label>Buscar coluna<input autoFocus value={fieldSearch} onChange={event => setFieldSearch(event.target.value)} placeholder="Digite o nome do campo" /></label>
+            <div className="maker-field-list">
+              {sourceFields.map(field => {
+                const fixed = field.id === groupBy;
+                const selected = fixed || outputFields.some(item => item.id === field.id);
+                return <button key={field.id} type="button" disabled={fixed} aria-pressed={selected} className={selected ? "selected" : ""} onClick={() => selected ? removeField(field.id) : addField(field.id)}>
+                  <span><strong>{field.label}</strong></span><b>{fixed ? "Agrupamento" : selected ? "✓" : "+"}</b>
+                </button>;
+              })}
+              {!sourceFields.length && <Empty>Nenhuma coluna encontrada.</Empty>}
+            </div>
+          </> : <>
+            <div className="maker-fixed"><span>Primeira coluna · agrupamento</span><strong>{groupField.label}</strong></div>
+            <div className="maker-lines">
+              {outputFields.map((item,index) => {
+                const meta = fieldLibrary.find(field => field.id === item.id);
+                return <div className="maker-line" key={item.id}>
+                  <strong>{meta?.label ?? item.id}</strong>
+                  <div className="maker-order-actions">
+                    <button type="button" onClick={() => moveField(item.id,-1)} disabled={!index} aria-label={`Mover ${meta?.label} para cima`}>↑</button>
+                    <button type="button" onClick={() => moveField(item.id,1)} disabled={index === outputFields.length-1} aria-label={`Mover ${meta?.label} para baixo`}>↓</button>
+                    <button type="button" className="maker-remove" onClick={() => removeField(item.id)} aria-label={`Remover ${meta?.label}`}>×</button>
+                  </div>
+                  <select value={item.aggregator} onChange={event => updateField(item.id,event.target.value as Aggregator)} aria-label={`Agregação de ${meta?.label}`}>{aggregationOptions(meta).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+                </div>;
+              })}
+              {!outputFields.length && <Empty>Use “Adicionar” para incluir valores na prévia.</Empty>}
+            </div>
+          </>}
         </aside>
-
-        <section className="panel maker-columns-panel">
-          <div className="maker-panel-title"><div><span>2</span><strong>Estrutura</strong></div><small>{outputFields.length} colunas</small></div>
-          <label className="maker-group-field">Agrupar resultados por<select value={groupBy} onChange={event => setGroupBy(event.target.value)}>{fieldLibrary.filter(field => field.source === source).map(field => <option key={field.id} value={field.id}>{field.label}</option>)}</select></label>
-          <div className="maker-selected-list">
-            {selectedFields.map((item, index) => {
-              const meta = fieldLibrary.find(field => field.id === item.id);
-              const isGroup = item.id === groupBy;
-              const options = aggregationOptions(meta);
-              return <div className={`maker-selected-row ${isGroup ? "group-field" : ""}`} key={item.id}>
-                <div className="maker-order-actions"><button type="button" onClick={() => moveField(item.id, -1)} disabled={index === 0} aria-label={`Mover ${meta?.label} para cima`}>↑</button><button type="button" onClick={() => moveField(item.id, 1)} disabled={index === selectedFields.length - 1} aria-label={`Mover ${meta?.label} para baixo`}>↓</button></div>
-                <span><strong>{meta?.label ?? item.id}</strong><small>{isGroup ? "Campo de agrupamento" : meta?.display === "currency" ? "Valor monetário" : meta?.display === "number" ? "Valor numérico" : "Dimensão"}</small></span>
-                {isGroup ? <em>Agrupamento</em> : <select value={item.aggregator} onChange={event => updateField(item.id, event.target.value as Aggregator)} aria-label={`Agregação de ${meta?.label}`}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>}
-                <button type="button" className="maker-remove" onClick={() => removeField(item.id)} aria-label={`Remover ${meta?.label}`}>×</button>
-              </div>;
-            })}
-            {!selectedFields.length && <Empty>Adicione campos pela coluna à esquerda.</Empty>}
+        <section className="panel maker-preview-panel">
+          <div className="maker-preview-head">
+            <div><h2>Prévia do relatório</h2><p>{filteredRows.length} registros · {previewRows.length} linhas · {outputFields.length + 1} colunas</p></div>
+            <button className="secondary" type="button" onClick={() => downloadReportCsv(previewRows, groupField, outputFields)} disabled={loading || !previewRows.length}><InterfaceIcon name="download" />Exportar CSV</button>
           </div>
-        </section>
-
-        <aside className="panel maker-filter-panel">
-          <div className="maker-panel-title"><div><span>3</span><strong>Filtros</strong></div><small>{activeFilterCount} ativos</small></div>
-          <label>Busca livre<input value={query} onChange={event => setQuery(event.target.value)} placeholder="Nome, código ou descrição" /></label>
-          <label>Centro de Resultado<select value={filterCenter} onChange={event => setFilterCenter(event.target.value)}><option value="">Todos</option>{centers.map(center => <option key={center.id} value={center.code}>{center.code} — {center.name}</option>)}</select></label>
-          <label>UF<select value={filterState} onChange={event => setFilterState(event.target.value)}><option value="">Todas</option>{Array.from(new Set(employees.map(item => item.state).filter(Boolean))).map(state => <option key={state} value={state}>{state}</option>)}</select></label>
-          <label>Modalidade / tipo<select value={filterType} onChange={event => setFilterType(event.target.value)}><option value="">Todas</option>{types.map(type => <option key={type.id} value={type.name}>{type.name}</option>)}</select></label>
-          <label>Benefício<select value={filterBenefit} onChange={event => setFilterBenefit(event.target.value)}><option value="">Todos</option>{Array.from(new Set(benefits.map(item => item.benefit_name))).map(benefit => <option key={benefit} value={benefit}>{benefit}</option>)}</select></label>
-          <button className="ghost compact-button" type="button" onClick={() => { setFilterCenter(""); setFilterState(""); setFilterType(""); setFilterBenefit(""); setQuery(""); }}>Limpar filtros</button>
-        </aside>
-      </div>
-
-      <section className="panel maker-preview-panel">
-        <div className="maker-preview-head"><div><span className="eyebrow">Prévia em tempo real</span><h2>{activeTemplate?.name ?? templateName}</h2><p>{source} agrupado por {groupField.label}.</p></div><div className="actions"><span className="maker-result-count">{previewRows.length} linhas</span><button className="secondary compact-button" type="button" onClick={() => downloadReportCsv(previewRows, groupField, outputFields)} disabled={!previewRows.length}>Exportar CSV</button></div></div>
-        <div className="table-wrap report-maker-shell">
-        {loading && <div className="inline-loading">Carregando dados do relatório...</div>}
-        <table>
-          <thead>
-            <tr>
-              <th>{groupField.label}</th>
-              {outputFields.map(field => <th key={field.id}>{fieldLibrary.find(item => item.id === field.id)?.label ?? field.id}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {previewRows.map((row, index) => (
-              <tr key={`${String(row.__group ?? index)}-${index}`}>
-                <td><strong>{String(row.__group ?? "-")}</strong></td>
+          <div className="table-wrap report-maker-shell">
+          {loading && <div className="inline-loading">Carregando dados do relatório...</div>}
+          <table>
+            <thead>
+              <tr>
+                <th>{groupField.label}</th>
                 {outputFields.map(field => {
                   const meta = fieldLibrary.find(item => item.id === field.id);
-                  return <td key={field.id}>{formatPreviewValue(row[field.id], meta?.display ?? "text")}</td>;
+                  return <th key={field.id} data-display={meta?.display}>{meta?.label ?? field.id}<small>{aggregationOptions(meta).find(option => option.value === field.aggregator)?.label}</small></th>;
                 })}
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {!previewRows.length && !loading && <Empty>Nenhum dado disponível para a combinação escolhida.</Empty>}
-        </div>
-      </section>
+            </thead>
+            <tbody>
+              {previewRows.map((row, index) => (
+                <tr key={`${String(row.__group ?? index)}-${index}`}>
+                  <td><strong>{String(row.__group ?? "-")}</strong></td>
+                  {outputFields.map(field => {
+                    const meta = fieldLibrary.find(item => item.id === field.id);
+                    return <td key={field.id} data-display={meta?.display}>{formatPreviewValue(row[field.id], field.aggregator === "count" ? "number" : meta?.display ?? "text")}</td>;
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!previewRows.length && !loading && <Empty>Nenhum dado disponível para a combinação escolhida.</Empty>}
+          </div>
+          <div className="maker-sum"><span>{source === "Colaboradores" ? "Salários e gratificações" : "Total de " + source} · registros filtrados</span><strong>{formatReportTotal(source, reportTotal)}</strong></div>
+        </section>
+      </div>
 
       {templateModalOpen && (
-        <div className="presentation-modal" role="dialog" aria-modal="true" onClick={() => setTemplateModalOpen(false)}>
+        <div className="presentation-modal maker-save" aria-label="Salvar modelo" role="dialog" aria-modal="true" onClick={() => setTemplateModalOpen(false)}>
           <div className="presentation-modal-panel report-template-modal" onClick={event => event.stopPropagation()}>
             <div className="presentation-modal-header">
               <div>
-                <span className="eyebrow">Salvar modelo</span>
-                <h2>Configurar e armazenar template</h2>
+                <h2>Salvar novo modelo</h2>
               </div>
               <button type="button" className="icon-button" onClick={() => setTemplateModalOpen(false)} aria-label="Fechar modal">
                 ✕
               </button>
             </div>
             <div className="presentation-modal-body report-template-modal-body">
-              <div className="report-template-toolbar modal-toolbar">
-                <label>Nome do template<input value={templateName} onChange={event => setTemplateName(event.target.value)} /></label>
-                <label>Buscar modelos<input value={templateSearch} onChange={event => setTemplateSearch(event.target.value)} placeholder="Digite parte do nome, campo ou filtro" /></label>
-              </div>
-              <div className="report-template-list">
-                {filteredTemplates.length ? filteredTemplates.map(template => (
-                  <div className={`report-template-item ${template.id === activeTemplateId ? "active" : ""}`} key={template.id}>
-                    <div>
-                      <strong>{template.name}</strong>
-                      <span>{operationalCompetencies.find(item => item.id === template.competency)?.label ?? template.competency ?? competency} • {template.source} • {fieldLibrary.find(field => field.id === template.groupBy)?.label ?? template.groupBy}</span>
-                    </div>
-                    <div className="actions">
-                      <button className="secondary" type="button" onClick={() => loadTemplate(template)}>Abrir</button>
-                      <button className="secondary" type="button" onClick={() => void deleteTemplate(template.id)}>Excluir</button>
-                    </div>
-                  </div>
-                )) : <Empty>Nenhum template salvo ainda.</Empty>}
-              </div>
+              <ErrorMessage message={error} />
+              <label>Nome do modelo<input autoFocus value={templateName} onChange={event => setTemplateName(event.target.value)} /></label>
+              <p>{source} · {outputFields.length + 1} colunas · {applied.length} filtros. O modelo será salvo como uma nova cópia.</p>
               <div className="actions report-template-modal-actions">
                 <button className="secondary" type="button" onClick={() => setTemplateModalOpen(false)}>Cancelar</button>
-                <button className="primary" type="button" onClick={() => void confirmSaveTemplate()}>Confirmar salvamento</button>
+                <button className="primary" type="button" onClick={() => void confirmSaveTemplate()}><InterfaceIcon name="check" />Confirmar salvamento</button>
               </div>
             </div>
           </div>
