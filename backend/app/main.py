@@ -6,7 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.router import api_router
 from app.core.config import settings
 
-app = FastAPI(title=settings.app_name, version="1.2.4")
+app = FastAPI(title=settings.app_name, version="1.3.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

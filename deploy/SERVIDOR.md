@@ -4,9 +4,9 @@ Este pacote deve ser instalado em apenas um computador Windows da empresa. Esse 
 
 ## Instalacao recomendada
 
-Para a primeira instalacao, use `Nexo-Servidor-Setup-1.2.4.exe` como Administrador. O instalador baixa e configura automaticamente Python e PostgreSQL quando estiverem ausentes.
+Para a primeira instalacao, use `Nexo-Servidor-Setup-1.3.0.exe` como Administrador. O instalador baixa e configura automaticamente Python e PostgreSQL quando estiverem ausentes.
 
-Para servidor ja instalado, use `Nexo-Servidor-Atualizador-1.2.4.exe`. Nao desinstale PostgreSQL nem apague `C:\Nexo`.
+Para servidor ja instalado, use `Nexo-Servidor-Atualizador-1.3.0.exe`. Nao desinstale PostgreSQL nem apague `C:\Nexo`.
 
 As instrucoes manuais abaixo sao mantidas como alternativa tecnica.
 
@@ -59,7 +59,7 @@ C:\Nexo\scripts\server-status.ps1
 
 O diagnóstico informa a API, PostgreSQL, tarefa de backup e o último arquivo `.dump` disponível.
 
-Na versao 1.2.4, confira tambem a versao da API em execucao e o suporte declarado
+Na versao 1.3.0, confira tambem a versao da API em execucao e o suporte declarado
 a correcao de lancamentos confirmados. Se a API diferir dos arquivos instalados,
 o diagnostico acusa falha. O atualizador so conclui quando a tarefa automatica
 responde com a versao esperada e a capacidade de edicao; apenas saude "ok" nao basta.
@@ -82,9 +82,9 @@ Antes de restaurar, o Nexo cria automaticamente uma cópia de segurança do esta
 
 ## Atualizar o backend
 
-Na versao 1.2.4, atualize primeiro o servidor e depois os clientes para validar a compatibilidade da API e o salvamento das correcoes em lancamentos. Reserve uma breve janela sem lancamentos, pois a API sera reiniciada.
+Na versao 1.3.0, atualize primeiro o servidor e depois os clientes para habilitar diarias, adicionais e edicao multipla. Reserve uma breve janela sem lancamentos, pois a API sera reiniciada.
 
-Execute `Nexo-Servidor-Atualizador-1.2.4.exe` como Administrador no computador do servidor e aguarde a conclusao. Confirme o resultado com `C:\Nexo\scripts\server-status.bat`.
+Execute `Nexo-Servidor-Atualizador-1.3.0.exe` como Administrador no computador do servidor e aguarde a conclusao. Confirme o resultado com `C:\Nexo\scripts\server-status.bat`.
 
 Alternativa tecnica: extraia o novo pacote do servidor e execute como Administrador:
 
@@ -94,7 +94,7 @@ Alternativa tecnica: extraia o novo pacote do servidor e execute como Administra
 
 Toda atualização do servidor cria e valida um backup antes de aplicar arquivos ou migrations. Se o backup falhar, a atualização é cancelada sem alterar o banco.
 
-A versao 1.2.4 nao adiciona migrations nem dependencias; a revisao de banco permanece `20261014_0025`, da versao 1.2.0. Lancamentos historicos sao preservados. O cliente atualiza pelo aplicativo; isso nao atualiza o servidor automaticamente.
+A versao 1.3.0 aplica a revisao `20261218_0026` (diarias opcionais e adicionais com valor inicial zero). Lancamentos historicos sao preservados. O cliente atualiza pelo aplicativo; isso nao atualiza o servidor automaticamente.
 
 ## Clientes
 

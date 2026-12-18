@@ -1,3 +1,4 @@
+import { BulkEmployees, DailyRates, ratePayload } from "../components/BulkEmployees";
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { downloadExcel, readFirstExcelSheet } from "../excel";
@@ -27,6 +28,8 @@ interface EmployeeDraft {
   salary_base: string;
   gratification: string;
   family_allowance_eligible: boolean;
+  transport_daily?: string;
+  meal_daily?: string;
   cost_aid: string;
   benefits: string[];
   cep: string;
@@ -81,6 +84,12 @@ function createEmployeeDraft(settings: DemoSettings | null, centers: ResultCente
     pix_key: "",
     notes: ""
   };
+}
+
+async function checkRates(token: string, company: number, values: Pick<EmployeeDraft, "transport_daily" | "meal_daily">) {
+  if (!values.transport_daily && !values.meal_daily) return;
+  const catalog = await api<{ daily_adjustments?: boolean }[]>("/demo/benefits/catalog?company_id=" + company, {}, token);
+  if (!catalog.some(item => item.daily_adjustments)) throw new Error("Atualize o servidor Nexo para salvar as diárias.");
 }
 
 export function EmployeesPage({ token, user }: { token: string; user: User }) {
@@ -192,6 +201,13 @@ export function EmployeesPage({ token, user }: { token: string; user: User }) {
   const draftCompanyId = Number(draft.company_id);
   const companyCenters = useMemo(() => centers.filter(item => item.company_id === draftCompanyId && item.active), [centers, draftCompanyId]);
   const companyTypes = useMemo(() => types.filter(item => item.company_id === draftCompanyId && item.active), [types, draftCompanyId]);
+  const [ids, setIds] = useState<number[]>([]);
+  const [bulk, setBulk] = useState(false);
+  const allowBulk = user.role === "ADMIN" && !loading;
+  const byId = new Map(filtered.map(item => [item.id, item]));
+  const chosen = ids.flatMap(id => byId.get(id) ?? []);
+  const sameCompany = new Set(chosen.map(row => row.company_id)).size === 1;
+  useEffect(() => { setIds([]); setBulk(false); }, [selectedCompany.id, query, centerFilter, statusFilter, typeFilter]);
   const filterCenters = useMemo(() => distinctCatalog(centers.filter(item => selectedCompany.id === 0 || item.company_id === selectedCompany.id), item => item.code), [centers, selectedCompany.id]);
   const filterTypes = useMemo(() => distinctCatalog(types.filter(item => selectedCompany.id === 0 || item.company_id === selectedCompany.id), item => item.name), [selectedCompany.id, types]);
   const draftSupervisorOptions = useMemo(() => employeeDirectory
@@ -310,6 +326,7 @@ export function EmployeesPage({ token, user }: { token: string; user: User }) {
       return;
     }
     try {
+      await checkRates(token, draftCompanyId, draft);
       await api(`/employees?company_id=${draftCompanyId}`, {
         method: "POST",
         body: JSON.stringify({
@@ -343,7 +360,7 @@ export function EmployeesPage({ token, user }: { token: string; user: User }) {
           pix_key_type: draft.pix_key_type,
           pix_key: draft.pix_key,
           notes: draft.notes,
-          benefits: draft.benefits
+          ...ratePayload(draft, draft.benefits), benefits: draft.benefits
         })
       }, token);
       setOpen(false);
@@ -650,6 +667,7 @@ export function EmployeesPage({ token, user }: { token: string; user: User }) {
       <fieldset className="span-2 benefits-fieldset">
         <legend>Benefícios</legend>
         {["Vale transporte", "Alimentação", "Cesta básica", "Plano de saúde", "Plano odontológico", "Seguro de vida", "Ajuda de custo"].map(benefit => <label className="check" key={benefit}><input type="checkbox" checked={draft.benefits.includes(benefit)} onChange={event => setDraft(current => ({ ...current, benefits: event.target.checked ? [...current.benefits, benefit] : current.benefits.filter(item => item !== benefit) }))} /> {benefit}</label>)}
+        <DailyRates benefits={draft.benefits} values={draft} change={patch => setDraft(current => ({ ...current, ...patch }))} />
         {draft.benefits.includes("Ajuda de custo") && <label className="span-2">Valor da ajuda de custo<input value={draft.cost_aid} onChange={event => setDraft(current => ({ ...current, cost_aid: event.target.value }))} type="number" min="0" step="0.01" placeholder="0,00" /></label>}
       </fieldset>
       <label className="span-2">Observações<textarea value={draft.notes} onChange={event => setDraft(current => ({ ...current, notes: upperText(event.target.value) }))} rows={2} /></label>
@@ -674,10 +692,18 @@ export function EmployeesPage({ token, user }: { token: string; user: User }) {
       onSave={() => void saveQuickJobTitle()}
     />}
 
+    {allowBulk && chosen.length > 0 && <div className="actions">
+      <strong>{chosen.length} selecionado(s)</strong>
+      {chosen.length > 1 && <button className="primary" disabled={!sameCompany} onClick={() => setBulk(true)}>✎ Edição múltipla</button>}
+      {!sameCompany && <span>Selecione colaboradores da mesma empresa.</span>}
+      <button className="secondary" onClick={() => setIds([])}>Limpar seleção</button>
+    </div>}
+    {bulk && sameCompany && chosen.length > 1 && <BulkEmployees token={token} rows={chosen} supervisors={draftSupervisorOptions} titles={jobTitleOptions}
+      close={saved => { setBulk(false); if (saved) { setIds([]); setSuccess("Cadastros atualizados."); void load(); } }} />}
     <div className="panel table-wrap">
       {loading && <div className="inline-loading">Carregando colaboradores...</div>}
-      <table><thead><tr>{selectedCompany.id === 0 && <th>Empresa</th>}<th>Matrícula</th><th>Colaborador</th><th>CPF/CNPJ</th><th>Cargo</th><th>CR</th><th>Modalidade</th><th>Salário</th><th>Gratificação</th><th>Admissão</th><th>Status</th></tr></thead>
-      <tbody>{filtered.map(item => <tr key={item.id} onClick={() => setSelected(item)} className="clickable">{selectedCompany.id === 0 && <td>{companies.find(company => company.id === item.company_id)?.code ?? item.company_id}</td>}<td>{item.employee_code}</td><td><strong>{item.employee.full_name}</strong></td><td>{formatDocument(item.employee.cpf)}</td><td>{item.job_title}</td><td><span className="color-dot" style={{ background: item.result_center.color }} />{item.result_center.code}</td><td>{item.employment_type.name}</td><td>{money.format(item.salary_base)}</td><td>{money.format(item.gratification ?? 0)}</td><td>{date(item.admission_date)}</td><td><span className={statusClass(item.status)}>{statusLabel(item.status)}</span></td></tr>)}</tbody></table>
+      <table><thead><tr>{allowBulk && <th><input type="checkbox" aria-label="Selecionar filtrados" checked={!!filtered.length && chosen.length === filtered.length} onChange={e => setIds(e.target.checked ? Array.from(new Set([...ids, ...filtered.map(row => row.id)])) : [])} /></th>}{selectedCompany.id === 0 && <th>Empresa</th>}<th>Matrícula</th><th>Colaborador</th><th>CPF/CNPJ</th><th>Cargo</th><th>CR</th><th>Modalidade</th><th>Salário</th><th>Gratificação</th><th>Admissão</th><th>Status</th></tr></thead>
+      <tbody>{filtered.map(item => <tr key={item.id} onClick={() => setSelected(item)} className="clickable">{allowBulk && <td onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={"Selecionar " + item.employee.full_name} checked={ids.includes(item.id)} onChange={e => setIds(e.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))} /></td>}{selectedCompany.id === 0 && <td>{companies.find(company => company.id === item.company_id)?.code ?? item.company_id}</td>}<td>{item.employee_code}</td><td><strong>{item.employee.full_name}</strong></td><td>{formatDocument(item.employee.cpf)}</td><td>{item.job_title}</td><td><span className="color-dot" style={{ background: item.result_center.color }} />{item.result_center.code}</td><td>{item.employment_type.name}</td><td>{money.format(item.salary_base)}</td><td>{money.format(item.gratification ?? 0)}</td><td>{date(item.admission_date)}</td><td><span className={statusClass(item.status)}>{statusLabel(item.status)}</span></td></tr>)}</tbody></table>
       {!filtered.length && !loading && <Empty>Nenhum colaborador encontrado.</Empty>}
     </div>
 
@@ -780,6 +806,7 @@ function EmployeeDrawer({
     setSaving(true);
     setError("");
     try {
+      await checkRates(token, targetCompanyId, draft);
       let updated = await api<DemoEmployee>(`/employees/${employee.id}?company_id=${employee.company_id}`, {
         method: "PATCH",
         body: JSON.stringify({
@@ -812,7 +839,7 @@ function EmployeeDrawer({
           pix_key_type: draft.pix_key_type,
           pix_key: draft.pix_key,
           notes: draft.notes,
-          benefits: benefitDraft
+          ...ratePayload(draft, benefitDraft), benefits: benefitDraft
         })
       }, token);
       if (salaryChanged && salaryMode === "history") {
@@ -967,7 +994,7 @@ function EmployeeDrawer({
       {(draft.pix_key_type === "CPF" || draft.pix_key_type === "CNPJ") && <label className="check span-2"><input type="checkbox" checked={draft.pix_key === draft.cpf_cnpj} onChange={event => setDraft(current => ({ ...current, pix_key: event.target.checked ? current.cpf_cnpj : "" }))} /> Meu CPF/CNPJ</label>}
       {draft.pix_key_type === "EMAIL" && <label className="check span-2"><input type="checkbox" checked={draft.pix_key === draft.email && Boolean(draft.email)} onChange={event => setDraft(current => ({ ...current, pix_key: event.target.checked ? current.email : "" }))} /> Meu e-mail</label>}
       {draft.pix_key_type === "PHONE" && <label className="check span-2"><input type="checkbox" checked={draft.pix_key === draft.phone && Boolean(draft.phone)} onChange={event => setDraft(current => ({ ...current, pix_key: event.target.checked ? current.phone : "" }))} /> Meu celular</label>}
-      <fieldset className="span-2 benefits-fieldset"><legend>Benefícios</legend>{["Vale transporte", "Alimentação", "Cesta básica", "Plano de saúde", "Plano odontológico", "Seguro de vida", "Ajuda de custo"].map(benefit => <label className="check" key={benefit}><input type="checkbox" checked={benefitDraft.includes(benefit)} onChange={event => setBenefitDraft(current => event.target.checked ? [...current, benefit] : current.filter(item => item !== benefit))} /> {benefit}</label>)}{benefitDraft.includes("Ajuda de custo") && <label className="span-2">Valor da ajuda de custo<input value={draft.cost_aid} onChange={event => setDraft(current => ({ ...current, cost_aid: event.target.value }))} type="number" min="0" step="0.01" /></label>}</fieldset>
+      <fieldset className="span-2 benefits-fieldset"><legend>Benefícios</legend>{["Vale transporte", "Alimentação", "Cesta básica", "Plano de saúde", "Plano odontológico", "Seguro de vida", "Ajuda de custo"].map(benefit => <label className="check" key={benefit}><input type="checkbox" checked={benefitDraft.includes(benefit)} onChange={event => setBenefitDraft(current => event.target.checked ? [...current, benefit] : current.filter(item => item !== benefit))} /> {benefit}</label>)}<DailyRates benefits={benefitDraft} values={draft} change={patch => setDraft(current => ({ ...current, ...patch }))} />{benefitDraft.includes("Ajuda de custo") && <label className="span-2">Valor da ajuda de custo<input value={draft.cost_aid} onChange={event => setDraft(current => ({ ...current, cost_aid: event.target.value }))} type="number" min="0" step="0.01" /></label>}</fieldset>
       <label className="span-2">Observações<textarea value={draft.notes} onChange={event => setDraft(current => ({ ...current, notes: upperText(event.target.value) }))} rows={2} /></label>
       <div className="span-2 field-feedback-group">
         {pixMessage && <p className="field-feedback error">{pixMessage}</p>}
@@ -1027,6 +1054,7 @@ function EmploymentTransitionModal({
   const [supervisor, setSupervisor] = useState(employee.supervisor_name ?? "");
   const [salary, setSalary] = useState(String(employee.salary_base));
   const [gratification, setGratification] = useState(String(employee.gratification ?? 0));
+  const [rates, setRates] = useState({ transport_daily: String(employee.transport_daily ?? ""), meal_daily: String(employee.meal_daily ?? "") });
   const [costAid, setCostAid] = useState(String(employee.cost_aid ?? 0));
   const [benefits, setBenefits] = useState<string[]>(employee.benefits ?? []);
   const [notes, setNotes] = useState("");
@@ -1038,6 +1066,7 @@ function EmploymentTransitionModal({
     setSaving(true);
     setError("");
     try {
+      await checkRates(token, employee.company_id, rates);
       const updated = await api<DemoEmployee>(`/employees/${employee.id}/transition?company_id=${employee.company_id}`, {
         method: "POST",
         body: JSON.stringify({
@@ -1049,6 +1078,7 @@ function EmploymentTransitionModal({
           daily_hours: Number(employee.daily_hours || 8.8),
           salary_base: Number(salary),
           gratification: Number(gratification || 0),
+          ...ratePayload(rates, benefits),
           cost_aid: Number(costAid || 0),
           benefits,
           notes
@@ -1076,7 +1106,7 @@ function EmploymentTransitionModal({
         <label>Salário/valor base<input type="number" min="0.01" step="0.01" value={salary} onChange={event => setSalary(event.target.value)} required /></label>
         <label>Gratificação<input type="number" min="0" step="0.01" value={gratification} onChange={event => setGratification(event.target.value)} /></label>
         <label>Ajuda de custo<input type="number" min="0" step="0.01" value={costAid} onChange={event => setCostAid(event.target.value)} /></label>
-        <fieldset className="span-2 benefits-fieldset"><legend>Benefícios do novo vínculo</legend>{["Vale transporte", "Alimentação", "Cesta básica", "Plano de saúde", "Plano odontológico", "Seguro de vida", "Ajuda de custo"].map(benefit => <label className="check" key={benefit}><input type="checkbox" checked={benefits.includes(benefit)} onChange={event => setBenefits(current => event.target.checked ? [...current, benefit] : current.filter(item => item !== benefit))} /> {benefit}</label>)}</fieldset>
+        <fieldset className="span-2 benefits-fieldset"><legend>Benefícios do novo vínculo</legend>{["Vale transporte", "Alimentação", "Cesta básica", "Plano de saúde", "Plano odontológico", "Seguro de vida", "Ajuda de custo"].map(benefit => <label className="check" key={benefit}><input type="checkbox" checked={benefits.includes(benefit)} onChange={event => setBenefits(current => event.target.checked ? [...current, benefit] : current.filter(item => item !== benefit))} /> {benefit}</label>)}<DailyRates benefits={benefits} values={rates} change={patch => setRates(current => ({ ...current, ...patch }))} /></fieldset>
         <label className="span-2">Observação da transição<textarea rows={2} value={notes} onChange={event => setNotes(upperText(event.target.value))} placeholder="Motivo ou referência da contratação" /></label>
         <div className="actions span-2"><button type="button" className="secondary" onClick={onClose}>Cancelar</button><button className="primary" disabled={saving || !availableTypes.length}>{saving ? "Alterando..." : "Confirmar novo vínculo"}</button></div>
       </form>
@@ -1136,6 +1166,7 @@ function employeeToDraft(employee: DemoEmployee): EmployeeDraft {
     salary_base: String(employee.salary_base ?? 0),
     gratification: String(employee.gratification ?? 0),
     family_allowance_eligible: Boolean(employee.family_allowance_eligible),
+    transport_daily: String(employee.transport_daily ?? ""), meal_daily: String(employee.meal_daily ?? ""),
     cost_aid: String(employee.cost_aid ?? 0),
     benefits: employee.benefits ?? [],
     cep: employee.cep ?? "",

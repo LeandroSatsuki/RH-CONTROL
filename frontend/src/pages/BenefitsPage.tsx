@@ -25,6 +25,8 @@ interface BenefitFilter {
 interface SelectedOverride {
   daysWorked: number;
   valuePerDay: number;
+  dailyExtra: number;
+  totalExtra: number;
   monthlyValue: number;
   dependentsCount: number;
   dependentValue: number;
@@ -38,6 +40,8 @@ interface ExportRow {
   source: string;
   daysWorked: number;
   valuePerDay: number;
+  dailyExtra: number;
+  totalExtra: number;
   monthlyValue: number;
   dependentsCount: number;
   dependentValue: number;
@@ -49,6 +53,10 @@ interface ExportBatch {
   competency: string;
   source: string;
   rows: ExportRow[];
+}
+
+export function dailyTotal({ daysWorked, valuePerDay, dailyExtra, totalExtra }: Pick<SelectedOverride, "daysWorked" | "valuePerDay" | "dailyExtra" | "totalExtra">) {
+  return Math.round(daysWorked * (Math.round(valuePerDay * 100) + Math.round(dailyExtra * 100)) + Math.round(totalExtra * 100)) / 100;
 }
 
 function normalizeText(value: string) {
@@ -72,7 +80,7 @@ function defaultBatchValues(benefit: DemoBenefitDefinition | undefined) {
   if (benefit?.mode === "DAILY") {
     return {
       daysWorked: 22,
-      valuePerDay: benefit.code === "VT" ? 14.8 : 24,
+      valuePerDay: 0,
       monthlyValue: 0,
       dependentsCount: 0,
       dependentValue: 0
@@ -88,14 +96,21 @@ function defaultBatchValues(benefit: DemoBenefitDefinition | undefined) {
   };
 }
 
-export function BenefitsPage({ token, user }: { token: string; user: User }) {
+type BenefitProps = { initialCode?: string; initialMonth?: string; token: string; user: User };
+
+export function BenefitsPage(props: BenefitProps) {
+  const { selectedCompany } = useDemoScope();
+  return <BenefitWorkbench key={selectedCompany.id} {...props} />;
+}
+
+function BenefitWorkbench({ token, user, initialCode, initialMonth }: BenefitProps) {
   const { selectedCompany } = useDemoScope();
   const [benefits, setBenefits] = useState<DemoBenefitDefinition[]>([]);
   const [distributions, setDistributions] = useState<DemoBenefitDistribution[]>([]);
   const [employees, setEmployees] = useState<DemoEmployee[]>([]);
   const [centers, setCenters] = useState<ResultCenter[]>([]);
   const [types, setTypes] = useState<EmploymentType[]>([]);
-  const [draft, setDraft] = useState<BenefitFilter>(defaultFilter());
+  const [draft, setDraft] = useState<BenefitFilter>(() => ({ ...defaultFilter(), benefitCode: initialCode ?? "VT", competency: initialMonth ?? currentCompetency() }));
   const [appliedFilter, setAppliedFilter] = useState<BenefitFilter | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [selectedOverrides, setSelectedOverrides] = useState<Record<number, SelectedOverride>>({});
@@ -188,10 +203,12 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
   const selectedEmployees = eligibleEmployees.filter(employee => selectedIds.includes(employee.id));
   const pendingCount = Math.max(eligibleEmployees.length - selectedEmployees.length, 0);
   const previewTotal = selectedEmployeeRows.reduce((total, item) => {
-    if (activeBenefit?.mode === "DAILY") return total + item.override.daysWorked * item.override.valuePerDay;
+    if (activeBenefit?.mode === "DAILY") return total + dailyTotal(item.override);
     return total + item.override.monthlyValue + item.override.dependentsCount * item.override.dependentValue;
   }, 0);
   const isDailyBenefit = activeBenefit?.mode === "DAILY";
+  const outdated = isDailyBenefit && !activeBenefit.daily_adjustments;
+  const readOnly = outdated || competencyClosed || user.role !== "ADMIN" || !selectedCompany.id;
   const isHealthPlan = ["PS", "PO"].includes(activeBenefit?.code ?? "");
   const selectedGridClass = isDailyBenefit
     ? "selected-grid-daily"
@@ -240,7 +257,7 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
   }
 
   function cancelOperation() {
-    const baseFilter = defaultFilter();
+    const baseFilter = { ...defaultFilter(), competency: draft.competency, benefitCode: draft.benefitCode };
     const benefitCode = benefits.some(item => item.code === baseFilter.benefitCode)
       ? baseFilter.benefitCode
       : benefits.find(item => item.active)?.code ?? benefits[0]?.code ?? baseFilter.benefitCode;
@@ -314,10 +331,13 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
     setSelectedOverrides(current => {
       const next = { ...current };
       for (const employee of targets) {
-        next[employee.id] = buildDefaultOverride(employee, activeBenefit, daysWorked, valuePerDay, monthlyValue, dependentsCount, dependentValue, false);
+        next[employee.id] = isDailyBenefit && current[employee.id]
+          ? { ...current[employee.id], daysWorked, ...(valuePerDay > 0 ? { valuePerDay } : {}) }
+          : buildDefaultOverride(employee, activeBenefit, daysWorked, valuePerDay, monthlyValue, dependentsCount, dependentValue, false);
       }
       return next;
     });
+    if (isDailyBenefit) setValuePerDay(0);
     setSuccess("Valores do lote atualizados para todos os selecionados.");
   }
 
@@ -369,6 +389,11 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
 
   function confirmOverrideCandidate() {
     if (!overrideCandidate) return;
+    if (isDailyBenefit && (overrideCandidate.status !== "ACTIVE" || !overrideCandidate.benefits.some(raw => benefitMatches(raw, activeBenefit)))) {
+      setError("O colaborador precisa estar ativo e ter o benefício marcado no cadastro.");
+      setOverrideCandidate(null);
+      return;
+    }
     addEmployee(overrideCandidate, true);
     setOverrideCandidate(null);
     setAddPanelOpen(true);
@@ -451,6 +476,13 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
       setError("Selecione ao menos um colaborador.");
       return;
     }
+    if (readOnly) return;
+    const invalid = isDailyBenefit && selectedEmployeeRows.find(({ override: row }) =>
+      [row.daysWorked, row.valuePerDay, row.dailyExtra, row.totalExtra].some(v => v < 0 || !Number.isFinite(v)) || dailyTotal(row) <= 0);
+    if (invalid) {
+      setError("Confira dias e valores de " + invalid.employee.employee.full_name + ". O total deve ser positivo.");
+      return;
+    }
     if (!description.trim()) {
       setError("Informe a descrição da distribuição.");
       return;
@@ -474,6 +506,7 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
             employee_id: item.employee.id,
             days_worked: item.override.daysWorked,
             value_per_day: item.override.valuePerDay,
+            daily_extra: item.override.dailyExtra, total_extra: item.override.totalExtra,
             monthly_value: item.override.monthlyValue,
             dependents_count: item.override.dependentsCount,
             dependent_value: item.override.dependentValue
@@ -498,11 +531,12 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
           source: appliedFilter.source,
           daysWorked: item.override.daysWorked,
           valuePerDay: item.override.valuePerDay,
+          dailyExtra: item.override.dailyExtra, totalExtra: item.override.totalExtra,
           monthlyValue: item.override.monthlyValue,
           dependentsCount: item.override.dependentsCount,
           dependentValue: item.override.dependentValue,
           amount: activeBenefit.mode === "DAILY"
-            ? item.override.daysWorked * item.override.valuePerDay
+            ? dailyTotal(item.override)
             : item.override.monthlyValue + item.override.dependentsCount * item.override.dependentValue
         }))
       });
@@ -520,10 +554,10 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
         <div>
           <span className="eyebrow">Financeiro</span>
           <h1>Benefícios</h1>
-          <p>Primeiro travamos o filtro, depois você ajusta a lista de colaboradores e confirma o lançamento.</p>
+          <p>{!selectedCompany.id ? "Selecione uma empresa para lançar benefícios." : "Filtre os colaboradores, confira os valores e confirme a distribuição."}</p>
         </div>
       </div>
-      <ErrorMessage message={error} />
+      <ErrorMessage message={error || (outdated ? "Atualize o servidor Nexo para lançar diárias com adicionais." : "")} />
       <SuccessMessage message={success} />
       {lastExportBatch && (
         <div className="panel export-panel">
@@ -549,6 +583,7 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
       <div className="panel benefits-filter-shell">
         <div className="filters-panel benefits-filters">
           <select value={draft.competency} onChange={event => setDraft(current => ({ ...current, competency: event.target.value }))} disabled={Boolean(appliedFilter)}>
+            {!operationalCompetencies.some(item => item.id === draft.competency) && <option value={draft.competency}>{draft.competency}</option>}
             {operationalCompetencies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
           <select value={draft.benefitCode} onChange={event => setDraft(current => ({ ...current, benefitCode: event.target.value }))} disabled={Boolean(appliedFilter)}>
@@ -573,7 +608,7 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
           <input value={draft.supervisor} onChange={event => setDraft(current => ({ ...current, supervisor: event.target.value }))} placeholder="Supervisor opcional" disabled={Boolean(appliedFilter)} />
           <input value={draft.query} onChange={event => setDraft(current => ({ ...current, query: event.target.value }))} placeholder="Buscar colaborador" disabled={Boolean(appliedFilter)} />
           {!appliedFilter ? (
-            <button className="primary" type="button" onClick={applyFilter} disabled={loading}>OK</button>
+            <button className="primary" type="button" onClick={applyFilter} disabled={loading || readOnly}>OK</button>
           ) : (
             <button className="secondary" type="button" onClick={clearFilter}>Editar filtro</button>
           )}
@@ -588,10 +623,10 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
 
       {competencyClosed && <div className="panel"><p className="note"><strong>Competência fechada.</strong> Os lançamentos permanecem disponíveis para consulta. Reabra o mês em Fechamento para alterar ou remover.</p></div>}
 
-      {!appliedFilter && <GeneratedBenefitRecords
+      {!appliedFilter && <GeneratedBenefitRecords daily={isDailyBenefit}
         items={visibleDistributions}
         saving={saving}
-        readOnly={competencyClosed || user.role !== "ADMIN"}
+        readOnly={readOnly}
         onPatch={patchDistribution}
         onSave={item => void saveDistribution(item)}
         onRemove={item => void removeDistribution(item)}
@@ -611,7 +646,7 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
                 <button className="secondary" type="button" onClick={cancelOperation}>Cancelar operação</button>
                 <button className="secondary" type="button" onClick={selectAll}>Selecionar todos</button>
                 <button className="secondary" type="button" onClick={clearSelection}>Limpar seleção</button>
-                <button className="primary" type="button" onClick={() => setConfirmOpen(true)} disabled={competencyClosed || !selectedEmployeeRows.length || !activeBenefit}>Confirmar distribuição</button>
+                <button className="primary" type="button" onClick={() => setConfirmOpen(true)} disabled={readOnly || !selectedEmployeeRows.length || !activeBenefit}>Confirmar distribuição</button>
               </div>
             </div>
 
@@ -623,7 +658,7 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
                 </div>
                 <div className="benefit-mini-card">
                   <span>Padrão do lote</span>
-                  <strong>{isDailyBenefit ? `${daysWorked} dias x ${money.format(valuePerDay)}` : isHealthPlan ? `${money.format(monthlyValue)} + ${dependentsCount} dep.` : money.format(monthlyValue)}</strong>
+                  <strong>{isDailyBenefit ? "Dias × (diária + adicional diário) + adicional total" : isHealthPlan ? `${money.format(monthlyValue)} + ${dependentsCount} dep.` : money.format(monthlyValue)}</strong>
                 </div>
                 <div className="benefit-mini-card">
                   <span>Descrição</span>
@@ -639,7 +674,7 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
                 {isDailyBenefit ? (
                   <div className="benefits-amounts">
                     <label>Dias trabalhados<input type="number" min="0" step="1" value={daysWorked} onChange={event => setDaysWorked(Number(event.target.value))} /></label>
-                    <label>Valor por dia<input type="number" min="0" step="0.01" value={valuePerDay} onChange={event => setValuePerDay(Number(event.target.value))} /></label>
+                    <label>Diária para todos<input placeholder="Manter individuais" type="number" min="0" step="0.01" value={valuePerDay || ""} onChange={event => setValuePerDay(Number(event.target.value))} /></label>
                     <button className="primary benefits-ok" type="button" onClick={applyBatchValues} disabled={loading}>OK</button>
                   </div>
                 ) : (
@@ -713,7 +748,7 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
               {isDailyBenefit ? (
                 <>
                   <span>Dias</span>
-                  <span>Valor/dia</span>
+                  <span>Valor/dia</span><span>Adicional diário</span><span>Adicional total</span>
                 </>
               ) : isHealthPlan ? (
                 <>
@@ -749,10 +784,11 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
                         type="number"
                         min="0"
                         step="0.01"
-                        value={override.valuePerDay}
+                        placeholder="0,00" value={override.valuePerDay || ""}
                         onChange={event => updateOverride(employee.id, { valuePerDay: Number(event.target.value) })}
                         aria-label={`Valor por dia de ${employee.employee.full_name}`}
                       />
+                      {(["dailyExtra", "totalExtra"] as const).map(key => <input key={key} type="number" min="0" step="0.01" placeholder="0,00" aria-label={(key === "dailyExtra" ? "Adicional diário de " : "Adicional total de ") + employee.employee.full_name} value={override[key] || ""} onChange={event => updateOverride(employee.id, { [key]: Number(event.target.value) })} />)}
                     </>
                   ) : isHealthPlan ? (
                     <>
@@ -791,69 +827,34 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
                       aria-label={`Valor mensal de ${employee.employee.full_name}`}
                     />
                   )}
-                  <strong className="selected-total">{money.format(isDailyBenefit ? override.daysWorked * override.valuePerDay : override.monthlyValue + override.dependentsCount * override.dependentValue)}</strong>
+                  <strong className="selected-total">{money.format(isDailyBenefit ? dailyTotal(override) : override.monthlyValue + override.dependentsCount * override.dependentValue)}</strong>
                 </div>
               )) : <Empty>Nenhum colaborador selecionado.</Empty>}
             </div>
           </div>
 
-          <div className="panel selected-panel">
-            <div className="selected-panel-head">
-              <h2>Lançamentos já gerados</h2>
-              <span>{visibleDistributions.length} registro(s) em {appliedFilter.competency}</span>
-            </div>
-            <div className="table-wrap compact-benefits-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Colaborador</th>
-                    <th>CR</th>
-                    <th>Dias</th>
-                    <th>Valor/dia</th>
-                    <th>Valor mensal</th>
-                    <th>Depend.</th>
-                    <th>Valor dep.</th>
-                    <th>Descrição</th>
-                    <th>Total</th>
-                    <th>Ações</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleDistributions.map(item => (
-                    <tr key={item.id}>
-                      <td>{item.employee_name}<small>{item.created_at}</small></td>
-                      <td>{item.result_center.code}</td>
-                      <td><input disabled={competencyClosed} type="number" min="0" value={item.days_worked} onChange={event => patchDistribution(item.id, { days_worked: Number(event.target.value) })} /></td>
-                      <td><input disabled={competencyClosed} type="number" min="0" step="0.01" value={item.value_per_day} onChange={event => patchDistribution(item.id, { value_per_day: Number(event.target.value) })} /></td>
-                      <td><input disabled={competencyClosed} type="number" min="0" step="0.01" value={item.monthly_value} onChange={event => patchDistribution(item.id, { monthly_value: Number(event.target.value) })} /></td>
-                      <td><input disabled={competencyClosed} type="number" min="0" value={item.dependents_count ?? 0} onChange={event => patchDistribution(item.id, { dependents_count: Number(event.target.value) })} /></td>
-                      <td><input disabled={competencyClosed} type="number" min="0" step="0.01" value={item.dependent_value ?? 0} onChange={event => patchDistribution(item.id, { dependent_value: Number(event.target.value) })} /></td>
-                      <td><input disabled={competencyClosed} value={item.description} onChange={event => patchDistribution(item.id, { description: event.target.value })} /></td>
-                      <td><strong>{money.format(item.amount)}</strong></td>
-                      <td className="actions">
-                        <button className="secondary" type="button" onClick={() => void saveDistribution(item)} disabled={saving || competencyClosed}>Salvar</button>
-                        <button className="secondary danger" type="button" onClick={() => void removeDistribution(item)} disabled={saving || competencyClosed}>Remover</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {!visibleDistributions.length && <Empty>Nenhum lançamento gerado para este benefício na competência.</Empty>}
-            </div>
-          </div>
+          <GeneratedBenefitRecords daily={isDailyBenefit}
+        items={visibleDistributions}
+        saving={saving}
+        readOnly={readOnly}
+        onPatch={patchDistribution}
+        onSave={item => void saveDistribution(item)}
+        onRemove={item => void removeDistribution(item)}
+      />
         </>
       )}
 
       {confirmOpen && activeBenefit && appliedFilter && (
-        <div className="panel benefit-confirm">
-          <h2>Confirmar distribuição</h2>
+        <div className="modal-backdrop"><div role="dialog" aria-modal="true" className="modal-card benefit-confirm">
+          <h2>Confirmar distribuição · {money.format(previewTotal)}</h2>
+          <ErrorMessage message={error} />
           <p>{selectedEmployeeRows.length} colaborador(es) serão lançados para {activeBenefit.name}. Use uma descrição curta para diferenciar lançamentos repetidos no mesmo mês.</p>
           <label>Descrição da distribuição<textarea rows={3} value={description} onChange={event => setDescription(event.target.value)} placeholder="Ex.: vale transporte adicional para turno noturno" /></label>
           <div className="actions">
             <button className="secondary" type="button" onClick={() => setConfirmOpen(false)}>Cancelar</button>
-            <button className="primary" type="button" onClick={() => void confirmDistribution()} disabled={saving}>Confirmar agora</button>
+            <button className="primary" type="button" onClick={() => void confirmDistribution()} disabled={saving || readOnly}>Confirmar agora</button>
           </div>
-        </div>
+        </div></div>
       )}
 
       {appliedFilter && !eligibleEmployees.length && !loading && (
@@ -878,6 +879,7 @@ export function BenefitsPage({ token, user }: { token: string; user: User }) {
 }
 
 function GeneratedBenefitRecords({
+  daily,
   items,
   saving,
   readOnly,
@@ -885,6 +887,7 @@ function GeneratedBenefitRecords({
   onSave,
   onRemove
 }: {
+  daily: boolean;
   items: DemoBenefitDistribution[];
   saving: boolean;
   readOnly: boolean;
@@ -894,14 +897,18 @@ function GeneratedBenefitRecords({
 }) {
   return <div className="panel selected-panel">
     <div className="selected-panel-head"><div><span className="eyebrow">Histórico da competência</span><h2>Lançamentos já gerados</h2></div><span>{items.length} registro(s)</span></div>
-    <div className="table-wrap compact-benefits-table"><table><thead><tr><th>Colaborador</th><th>CR</th><th>Dias</th><th>Valor/dia</th><th>Valor mensal</th><th>Depend.</th><th>Valor dep.</th><th>Descrição</th><th>Total</th><th>Ações</th></tr></thead><tbody>
+    <div className="table-wrap compact-benefits-table"><table><thead><tr><th>Colaborador</th><th>CR</th>{daily ? <><th>Dias</th><th>Valor/dia</th><th>Adic. diário</th><th>Adic. total</th></> : <><th>Valor mensal</th><th>Depend.</th><th>Valor dep.</th></>}<th>Descrição</th><th>Total</th><th>Ações</th></tr></thead><tbody>
       {items.map(item => <tr key={item.id}>
         <td>{item.employee_name}<small>{item.created_at}</small></td><td>{item.result_center.code}</td>
+        {daily ? <>
         <td><input disabled={readOnly} type="number" min="0" value={item.days_worked} onChange={event => onPatch(item.id, { days_worked: Number(event.target.value) })} /></td>
         <td><input disabled={readOnly} type="number" min="0" step="0.01" value={item.value_per_day} onChange={event => onPatch(item.id, { value_per_day: Number(event.target.value) })} /></td>
+        {(["daily_extra", "total_extra"] as const).map(key => <td key={key}><input type="number" min="0" step="0.01" disabled={readOnly} value={item[key] ?? 0} onChange={event => onPatch(item.id, { [key]: Number(event.target.value) })} /></td>)}
+        </> : <>
         <td><input disabled={readOnly} type="number" min="0" step="0.01" value={item.monthly_value} onChange={event => onPatch(item.id, { monthly_value: Number(event.target.value) })} /></td>
         <td><input disabled={readOnly} type="number" min="0" value={item.dependents_count ?? 0} onChange={event => onPatch(item.id, { dependents_count: Number(event.target.value) })} /></td>
         <td><input disabled={readOnly} type="number" min="0" step="0.01" value={item.dependent_value ?? 0} onChange={event => onPatch(item.id, { dependent_value: Number(event.target.value) })} /></td>
+        </>}
         <td><input disabled={readOnly} value={item.description} onChange={event => onPatch(item.id, { description: event.target.value })} /></td>
         <td><strong>{money.format(item.amount)}</strong></td>
         <td className="actions"><button className="secondary" type="button" disabled={readOnly || saving} onClick={() => onSave(item)}>Salvar</button><button className="secondary danger" type="button" disabled={readOnly || saving} onClick={() => onRemove(item)}>Remover</button></td>
@@ -964,7 +971,8 @@ function buildDefaultOverride(
   const daily = benefit?.mode === "DAILY";
   return {
     daysWorked: daily ? defaultDays : 0,
-    valuePerDay: daily ? defaultValuePerDay : 0,
+    valuePerDay: daily ? Number((benefit.code === "VT" ? employee.transport_daily : benefit.code === "AL" ? employee.meal_daily : null) ?? defaultValuePerDay) : 0,
+    dailyExtra: 0, totalExtra: 0,
     monthlyValue: daily ? 0 : defaultMonthlyValue,
     dependentsCount: daily ? 0 : defaultDependentsCount,
     dependentValue: daily ? 0 : defaultDependentValue,
@@ -992,8 +1000,8 @@ function buildOverridesForSelection(
 }
 
 function distributionAmount(item: DemoBenefitDistribution) {
-  if (Number(item.days_worked ?? 0) > 0 || Number(item.value_per_day ?? 0) > 0) {
-    return Number(item.days_worked ?? 0) * Number(item.value_per_day ?? 0);
+  if (["VT", "AL"].includes(item.benefit_code) || Number(item.days_worked ?? 0) > 0 || Number(item.value_per_day ?? 0) > 0) {
+    return dailyTotal({ daysWorked: item.days_worked, valuePerDay: item.value_per_day, dailyExtra: item.daily_extra ?? 0, totalExtra: item.total_extra ?? 0 });
   }
   return Number(item.monthly_value ?? 0) + Number(item.dependents_count ?? 0) * Number(item.dependent_value ?? 0);
 }
@@ -1008,6 +1016,7 @@ async function exportBenefitExcel(batch: ExportBatch) {
     Fonte: row.source,
     Dias: row.daysWorked,
     "Valor por dia": row.valuePerDay,
+    "Adicional diário": row.dailyExtra, "Adicional total": row.totalExtra,
     "Valor mensal": row.monthlyValue,
     Dependentes: row.dependentsCount,
     "Valor por dependente": row.dependentValue,
@@ -1028,6 +1037,7 @@ function exportBenefitPdf(batch: ExportBatch) {
     { key: "source", label: "Fonte", width: 54 },
     { key: "daysWorked", label: "Dias", width: 34 },
     { key: "valuePerDay", label: "Vlr/dia", width: 72 },
+    { key: "dailyExtra", label: "Adic./dia", width: 72 }, { key: "totalExtra", label: "Adic. total", width: 72 },
     { key: "monthlyValue", label: "Vlr/mensal", width: 82 },
     { key: "dependentsCount", label: "Dep.", width: 36 },
     { key: "dependentValue", label: "Vlr dep.", width: 70 },
@@ -1074,6 +1084,7 @@ function exportBenefitPdf(batch: ExportBatch) {
       source: row.source,
       daysWorked: String(row.daysWorked),
       valuePerDay: money.format(row.valuePerDay),
+      dailyExtra: money.format(row.dailyExtra), totalExtra: money.format(row.totalExtra),
       monthlyValue: money.format(row.monthlyValue),
       dependentsCount: String(row.dependentsCount),
       dependentValue: money.format(row.dependentValue),

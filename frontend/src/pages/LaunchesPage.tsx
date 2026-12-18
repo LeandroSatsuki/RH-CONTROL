@@ -1,3 +1,4 @@
+import { BenefitsPage } from "./BenefitsPage";
 import { SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { ErrorMessage, SuccessMessage } from "../components/Feedback";
@@ -303,6 +304,11 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
     void saveDraft();
   }
 
+  const [benefit, setBenefit] = useState("");
+  if (benefit && selectedCompany.id) return <>
+    <button type="button" className="secondary" onClick={() => setBenefit("")}>← Voltar aos lançamentos</button>
+    <BenefitsPage key={selectedCompany.id} token={token} user={user} initialCode={benefit} initialMonth={competency} />
+  </>;
   return <section className="page launches-page">
     <div className="page-title">
       <div><span className="eyebrow">Operação mensal</span><h1>Lançamentos</h1><p>Serviços, benefícios e valores avulsos em uma conferência única, integrada ao Custo/Folha.</p></div>
@@ -311,6 +317,11 @@ export function LaunchesPage({ token, user }: { token: string; user: User }) {
     <ErrorMessage message={error} /><SuccessMessage message={success} />
     {selectedCompany.id === 0 && <div className="feedback error">Selecione uma empresa específica no cabeçalho.</div>}
 
+    <div className="actions">
+      <strong>Benefícios diários</strong>
+      {Object.entries({ VT: "Vale transporte", AL: "Vale alimentação" }).map(([code, name]) =>
+        <button type="button" className="secondary" key={code} disabled={!selectedCompany.id || saving || importing || hasUnsavedChanges} onClick={() => setBenefit(code)}>{name}</button>)}
+    </div>
     <div className="launch-kind-grid">
       {(Object.keys(labels) as LaunchKind[]).map(kind => {
         const existing = batches.find(item => item.kind === kind);

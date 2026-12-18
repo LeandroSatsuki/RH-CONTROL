@@ -1237,7 +1237,7 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
       });
     return [...latest.values()].sort((a, b) => a.employee.full_name.localeCompare(b.employee.full_name, "pt-BR")) as T;
   }
-  if (route === "/demo/benefits/catalog" && method === "GET") return state.benefitDefinitions as T;
+  if (route === "/demo/benefits/catalog" && method === "GET") return state.benefitDefinitions.map(item => ({ ...item, daily_adjustments: true })) as T;
   if (route === "/demo/benefit-distributions" && method === "GET") {
     const competency = params.get("competency") ?? "2026-06";
     const benefitCode = params.get("benefit_code");
@@ -1518,6 +1518,7 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
         employee_id?: number;
         days_worked?: number;
         value_per_day?: number;
+        daily_extra?: number; total_extra?: number;
         monthly_value?: number;
         dependents_count?: number;
         dependent_value?: number;
@@ -1541,7 +1542,7 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
     if (!description) throw new Error("Informe a descrição da distribuição.");
     const payloadItems = payload.items ?? [];
     const hasDailyValue = Number(payload.days_worked ?? 0) > 0 && Number(payload.value_per_day ?? 0) > 0
-      || payloadItems.some(item => Number(item.days_worked ?? 0) > 0 && Number(item.value_per_day ?? 0) > 0);
+      || payloadItems.some(item => Number(item.total_extra) > 0 || (Number(item.days_worked) > 0 && (Number(item.value_per_day) > 0 || Number(item.daily_extra) > 0)));
     const hasMonthlyValue = Number(payload.monthly_value ?? 0) > 0
       || payloadItems.some(item => Number(item.monthly_value ?? 0) + Number(item.dependents_count ?? 0) * Number(item.dependent_value ?? 0) > 0);
     if (benefit.mode === "DAILY" && !hasDailyValue) {
@@ -1562,7 +1563,7 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
       const monthlyValue = benefit.mode === "MONTHLY" ? Number(item?.monthly_value ?? payload.monthly_value ?? 0) : 0;
       const dependentsCount = benefit.mode === "MONTHLY" ? Number(item?.dependents_count ?? payload.dependents_count ?? 0) : 0;
       const dependentValue = benefit.mode === "MONTHLY" ? Number(item?.dependent_value ?? payload.dependent_value ?? 0) : 0;
-      const amount = benefit.mode === "DAILY" ? roundMoney(daysWorked * valuePerDay) : roundMoney(monthlyValue + dependentsCount * dependentValue);
+      const amount = benefit.mode === "DAILY" ? roundMoney(daysWorked * (valuePerDay + Number(item?.daily_extra ?? 0)) + Number(item?.total_extra ?? 0)) : roundMoney(monthlyValue + dependentsCount * dependentValue);
       return {
         id: nextDistributionId++,
         company_id: companyId,
@@ -1576,7 +1577,7 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
         employment_type: employee.employment_type.name,
         state: employee.state,
         days_worked: daysWorked,
-        value_per_day: valuePerDay,
+        value_per_day: valuePerDay, daily_extra: item?.daily_extra ?? 0, total_extra: item?.total_extra ?? 0,
         monthly_value: monthlyValue,
         dependents_count: dependentsCount,
         dependent_value: dependentValue,
@@ -1613,8 +1614,10 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
     item.dependents_count = Number(payload.dependents_count ?? item.dependents_count ?? 0);
     item.dependent_value = Number(payload.dependent_value ?? item.dependent_value ?? 0);
     item.description = String(payload.description ?? item.description ?? "").trim();
-    item.amount = item.days_worked > 0
-      ? roundMoney(item.days_worked * item.value_per_day)
+    item.daily_extra = payload.daily_extra ?? item.daily_extra ?? 0;
+    item.total_extra = payload.total_extra ?? item.total_extra ?? 0;
+    item.amount = ["VT", "AL"].includes(item.benefit_code) || item.days_worked > 0
+      ? roundMoney(item.days_worked * (item.value_per_day + item.daily_extra) + item.total_extra)
       : roundMoney(item.monthly_value + Number(item.dependents_count ?? 0) * Number(item.dependent_value ?? 0));
     appendAudit(state, {
       company_id: item.company_id,
@@ -1649,6 +1652,29 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
     });
     saveState(state);
     return { ok: true } as T;
+  }
+
+  if (route === "/employees/bulk-edit" && method === "POST") {
+    assertAdmin(token);
+    const patch = body<{ ids: number[]; benefits: Record<string, boolean> } & Partial<Omit<DemoEmployee, "benefits">>>(options);
+    const rows = state.employees.filter(row => row.company_id === companyId && patch.ids.includes(row.id));
+    if (rows.length !== patch.ids.length) throw new Error("Seleção inválida.");
+    for (const row of rows) {
+      for (const name of Object.keys(patch.benefits)) {
+        row.benefits = row.benefits.filter(b => b !== name);
+        if (patch.benefits[name]) row.benefits.push(name);
+        else if (name === "Vale transporte") row.transport_daily = null;
+        else if (name === "Alimentação") row.meal_daily = null;
+      }
+      if ((patch.transport_daily != null && !row.benefits.includes("Vale transporte")) ||
+          (patch.meal_daily != null && !row.benefits.includes("Alimentação"))) throw new Error("Ative o benefício antes de definir a diária.");
+      if (patch.job_title) row.job_title = patch.job_title;
+      if (patch.supervisor_name !== undefined) row.supervisor_name = patch.supervisor_name;
+      if ("transport_daily" in patch) row.transport_daily = patch.transport_daily;
+      if ("meal_daily" in patch) row.meal_daily = patch.meal_daily;
+    }
+    saveState(state);
+    return { updated: rows.length } as T;
   }
 
   if (route === "/employees" && method === "POST") {
@@ -1698,6 +1724,7 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
       salary_base: salary,
       gratification: Number(payload.gratification || 0),
       family_allowance_eligible: Boolean(payload.family_allowance_eligible),
+      transport_daily: payload.transport_daily ?? null, meal_daily: payload.meal_daily ?? null,
       cost_aid: payload.benefits?.includes("Ajuda de custo") ? Number(payload.cost_aid || 0) : 0,
       email: String(payload.email ?? ""),
       phone: String(payload.phone ?? ""),
@@ -1772,6 +1799,7 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
       salary_base: Number(payload.salary_base ?? source.salary_base),
       gratification: Number(payload.gratification ?? 0),
       family_allowance_eligible: source.family_allowance_eligible,
+      transport_daily: payload.transport_daily ?? null, meal_daily: payload.meal_daily ?? null,
       cost_aid: Number(payload.cost_aid ?? 0),
       benefits: Array.isArray(payload.benefits) ? payload.benefits.map(String) : [],
       notes: String(payload.notes ?? "").trim().toUpperCase(),
@@ -1952,6 +1980,8 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
     item.status = (payload.status as DemoEmployee["status"]) ?? item.status;
     item.salary_base = nextSalary;
     item.gratification = payload.gratification === undefined ? Number(item.gratification ?? 0) : Number(payload.gratification || 0);
+    if ("transport_daily" in payload) item.transport_daily = payload.transport_daily;
+    if ("meal_daily" in payload) item.meal_daily = payload.meal_daily;
     item.cost_aid = Array.isArray(payload.benefits) && payload.benefits.includes("Ajuda de custo")
       ? Number(payload.cost_aid ?? item.cost_aid ?? 0)
       : 0;

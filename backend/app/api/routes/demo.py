@@ -327,6 +327,7 @@ def benefit_to_dict(item: BenefitDefinition) -> dict[str, Any]:
         "name": item.name,
         "active": item.active,
         "mode": item.mode,
+        "daily_adjustments": True,
         "applies_to": item.applies_to,
         "notes": item.notes,
     }
@@ -371,6 +372,8 @@ def distribution_to_dict(item: BenefitDistribution) -> dict[str, Any]:
         "state": employment.state if employment else "",
         "days_worked": as_float(item.days_worked),
         "value_per_day": as_float(item.value_per_day),
+        "daily_extra": as_float(item.daily_extra),
+        "total_extra": as_float(item.total_extra),
         "monthly_value": as_float(item.monthly_value),
         "dependents_count": item.dependents_count,
         "dependent_value": as_float(item.dependent_value),
@@ -1367,6 +1370,23 @@ def terminate_mei_contract(contract_id: int, payload: dict[str, Any], db: DbSess
     return mei_contract_to_dict(contract)
 
 
+def daily_input(value: Any) -> Decimal:
+    try:
+        return Decimal(str(value or 0))
+    except ArithmeticError:
+        raise HTTPException(422, "Valor diário inválido.") from None
+
+
+def daily_amount(days: Decimal, rate: Decimal, daily: Decimal, fixed: Decimal) -> Decimal:
+    for value in (days, rate, daily, fixed):
+        if not value.is_finite() or value < 0 or value >= 10**12 or value != money(value):
+            raise HTTPException(422, "Informe valores não negativos com até duas casas decimais.")
+    total = money(days * (rate + daily) + fixed)
+    if days >= 10**8 or total >= 10**12:
+        raise HTTPException(422, "Dias ou total acima do limite.")
+    return total
+
+
 @router.post("/benefit-distributions", status_code=201)
 def create_distribution(
     payload: dict[str, Any], db: DbSession, user: AdminUser, company_id: int = 1
@@ -1428,15 +1448,20 @@ def create_distribution(
             detail="Nenhum colaborador elegível foi encontrado para este benefício",
         )
 
+    if benefit.mode == "DAILY" and len(eligible) != len(employee_ids):
+        raise HTTPException(409, "A lista de elegíveis mudou. Reaplique o filtro antes de confirmar.")
     created: list[BenefitDistribution] = []
     for employment in eligible:
         item = items.get(employment.id, {})
-        days_worked = Decimal(
+        days_worked = daily_input(
             str(item.get("days_worked", payload.get("days_worked", 0)) or 0)
         )
-        value_per_day = Decimal(
-            str(item.get("value_per_day", payload.get("value_per_day", 0)) or 0)
+        value_per_day = daily_input(
+            str(item.get("value_per_day", payload.get("value_per_day",
+                {"VT": employment.transport_daily, "AL": employment.meal_daily}.get(benefit_code))) or 0)
         )
+        daily_extra = daily_input(item.get("daily_extra")) if benefit.mode == "DAILY" else Decimal(0)
+        total_extra = daily_input(item.get("total_extra")) if benefit.mode == "DAILY" else Decimal(0)
         monthly_value = Decimal(
             str(item.get("monthly_value", payload.get("monthly_value", 0)) or 0)
         )
@@ -1447,7 +1472,7 @@ def create_distribution(
             str(item.get("dependent_value", payload.get("dependent_value", 0)) or 0)
         )
         amount = (
-            money(days_worked * value_per_day)
+            daily_amount(days_worked, value_per_day, daily_extra, total_extra)
             if benefit.mode == "DAILY"
             else money(monthly_value + Decimal(dependents_count) * dependent_value)
         )
@@ -1463,6 +1488,8 @@ def create_distribution(
             employee_id=employment.id,
             days_worked=days_worked,
             value_per_day=value_per_day,
+            daily_extra=daily_extra,
+            total_extra=total_extra,
             monthly_value=monthly_value,
             dependents_count=dependents_count,
             dependent_value=dependent_value,
@@ -1516,10 +1543,10 @@ def update_distribution(
             detail="Competência fechada. Reabra o mês para alterar benefícios.",
         )
 
-    distribution.days_worked = Decimal(
+    distribution.days_worked = daily_input(
         str(payload.get("days_worked", distribution.days_worked) or 0)
     )
-    distribution.value_per_day = Decimal(
+    distribution.value_per_day = daily_input(
         str(payload.get("value_per_day", distribution.value_per_day) or 0)
     )
     distribution.monthly_value = Decimal(
@@ -1534,9 +1561,13 @@ def update_distribution(
     distribution.description = str(
         payload.get("description", distribution.description)
     ).strip()
+    daily = distribution.benefit_code in {"VT", "AL"} or distribution.days_worked > 0
+    if daily:
+        distribution.daily_extra = daily_input(str(payload.get("daily_extra", distribution.daily_extra) or 0))
+        distribution.total_extra = daily_input(str(payload.get("total_extra", distribution.total_extra) or 0))
     distribution.amount = money(
-        distribution.days_worked * distribution.value_per_day
-        if distribution.days_worked > 0
+        daily_amount(distribution.days_worked, distribution.value_per_day, distribution.daily_extra, distribution.total_extra)
+        if daily
         else distribution.monthly_value
         + Decimal(distribution.dependents_count) * distribution.dependent_value
     )

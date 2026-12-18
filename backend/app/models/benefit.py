@@ -33,6 +33,8 @@ class BenefitDistribution(Base):
     benefit_name: Mapped[str] = mapped_column(String(120))
     employee_id: Mapped[int] = mapped_column(ForeignKey("employments.id"))
     days_worked: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("0.00"))
+    daily_extra: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"), server_default="0")
+    total_extra: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"), server_default="0")
     value_per_day: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
     monthly_value: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
     dependents_count: Mapped[int] = mapped_column(default=0)

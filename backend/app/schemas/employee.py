@@ -50,7 +50,20 @@ def is_valid_cpf_cnpj(value: str) -> bool:
     return False
 
 
-class EmployeeCreate(BaseModel):
+class DailyRates(BaseModel):
+    transport_daily: Decimal | None = Field(None, ge=0, max_digits=14, decimal_places=2)
+    meal_daily: Decimal | None = Field(None, ge=0, max_digits=14, decimal_places=2)
+
+
+class EmployeeBulkEdit(DailyRates):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[int] = Field(min_length=2, max_length=1000)
+    job_title: str = Field(default="", max_length=120)
+    supervisor_name: str = Field(default="", max_length=120)
+    benefits: dict[str, bool] = Field(default_factory=dict)
+
+
+class EmployeeCreate(DailyRates):
     family_allowance_eligible: bool = False
     company_id: int = 1
     cpf: str
@@ -127,7 +140,7 @@ class SalaryHistoryCreate(BaseModel):
     reason: str = Field(min_length=3, max_length=180)
 
 
-class EmployeeUpdate(BaseModel):
+class EmployeeUpdate(DailyRates):
     mei_contract_action: str | None = Field(default=None, pattern="^(keep|terminate)$")
     mei_contract_ids: list[int] | None = None
     mei_terminated_on: date | None = None
@@ -168,7 +181,7 @@ class EmployeeUpdate(BaseModel):
     benefits: list[str] | None = None
 
 
-class EmploymentTransitionCreate(BaseModel):
+class EmploymentTransitionCreate(DailyRates):
     effective_date: date
     employment_type_id: int
     result_center_id: int
@@ -182,7 +195,7 @@ class EmploymentTransitionCreate(BaseModel):
     notes: str = ""
 
 
-class EmploymentRead(BaseModel):
+class EmploymentRead(DailyRates):
     family_allowance_eligible: bool = False
     family_allowance_amount: Decimal = Decimal("0.00")
     model_config = ConfigDict(from_attributes=True)

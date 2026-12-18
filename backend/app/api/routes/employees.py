@@ -23,7 +23,7 @@ from app.models.result_center import ResultCenter
 from app.models.system_setting import SystemSetting
 from app.services.competency import departure_map, effective_end, active_in_period as period_active
 from app.services.mei_deactivation import current_mei_contracts
-from app.schemas.employee import EmployeeCreate, EmployeeUpdate, EmploymentRead, EmploymentTransitionCreate, SalaryHistoryCreate
+from app.schemas.employee import EmployeeBulkEdit, EmployeeCreate, EmployeeUpdate, EmploymentRead, EmploymentTransitionCreate, SalaryHistoryCreate
 
 router = APIRouter()
 
@@ -185,6 +185,8 @@ def transition_employment(
         salary_base=payload.salary_base,
         gratification=payload.gratification,
         cost_aid=payload.cost_aid,
+        transport_daily=payload.transport_daily,
+        meal_daily=payload.meal_daily,
         notes=payload.notes.strip().upper(),
         email=source.email,
         phone=source.phone,
@@ -306,6 +308,47 @@ def deactivation_check(employment_id: int, db: DbSession, _: CurrentUser, compan
     contracts = current_mei_contracts(db, employment.id, employment.company_id) if employment.employment_type.name.strip().upper() == "MEI" else []
     return {"contracts": [{"id": item.id, "start_date": item.start_date.isoformat(),
                            "end_date": item.end_date.isoformat()} for item in contracts]}
+
+
+@router.post("/bulk-edit")
+def bulk_edit(payload: EmployeeBulkEdit, db: DbSession, user: AdminUser, company_id: int):
+    allowed = {"Vale transporte", "Alimentação", "Cesta básica", "Plano de saúde", "Plano odontológico", "Seguro de vida"}
+    changes = payload.model_dump(exclude_unset=True, exclude={"ids", "benefits"})
+    if set(payload.benefits) - allowed or not (changes or payload.benefits):
+        raise HTTPException(422, "Selecione campos permitidos para edição.")
+    for key in ("job_title", "supervisor_name"):
+        if key in changes:
+            changes[key] = changes[key].strip().upper()
+    if changes.get("job_title") == "":
+        raise HTTPException(422, "Informe um cargo.")
+    rows = list(db.scalars(select(Employment).options(selectinload(Employment.employee), selectinload(Employment.result_center)).where(
+        Employment.company_id == company_id, Employment.id.in_(payload.ids)
+    ).order_by(Employment.id).with_for_update()))
+    if len(rows) != len(payload.ids):
+        raise HTTPException(409, "Seleção inválida. Selecione cadastros da mesma empresa.")
+    for row in rows:
+        benefits = list(row.benefits or [])
+        for name, enabled in payload.benefits.items():
+            if enabled and name not in benefits:
+                benefits.append(name)
+            elif not enabled:
+                if name == "Vale transporte":
+                    row.transport_daily = None
+                if name == "Alimentação":
+                    row.meal_daily = None
+                benefits = [item for item in benefits if item != name]
+        for field, name in (("transport_daily", "Vale transporte"), ("meal_daily", "Alimentação")):
+            if changes.get(field) is not None and name not in benefits:
+                raise HTTPException(422, f"Ative {name} para todos antes de definir a diária.")
+        row.benefits = benefits
+        for key, value in changes.items():
+            setattr(row, key, value)
+        db.add(AuditEntry(company_id=company_id, module="Colaboradores", action="Edição múltipla",
+                          employee_name=row.employee.full_name, result_center={"code": row.result_center.code, "name": row.result_center.name, "color": row.result_center.color},
+                          performed_by=user.full_name, performed_role=user.role.value,
+                          details=f"{row.employee_code} | {changes} | Benefícios: {payload.benefits}"))
+    db.commit()
+    return {"updated": len(rows)}
 
 
 @router.patch("/{employment_id}", response_model=EmploymentRead)

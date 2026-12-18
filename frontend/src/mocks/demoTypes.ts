@@ -21,6 +21,8 @@ export interface Competency {
 }
 
 export interface DemoEmployee extends Employment {
+  transport_daily?: number | null;
+  meal_daily?: number | null;
   company_id: number;
   salary_base: number;
   gratification: number;
@@ -271,6 +273,7 @@ export interface DemoClosing {
 export type BenefitDistributionMode = "DAILY" | "MONTHLY";
 
 export interface DemoBenefitDefinition {
+  daily_adjustments?: boolean;
   id: number;
   code: "VT" | "AL" | "PS" | "SV" | string;
   name: string;
@@ -294,6 +297,8 @@ export interface DemoBenefitDistribution {
   state: string;
   days_worked: number;
   value_per_day: number;
+  daily_extra?: number;
+  total_extra?: number;
   monthly_value: number;
   dependents_count?: number;
   dependent_value?: number;
