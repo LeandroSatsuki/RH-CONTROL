@@ -21,6 +21,14 @@ interface NexoUpdateStatus {
 }
 
 interface Window {
+  nexoServerUpdater?: {
+    status: (url: string, token: string) => Promise<{ version: string } | null>;
+    run: (url: string, token: string) => Promise<{
+      state: "busy" | "current" | "cancelled" | "updated" | "error";
+      message?: string;
+      version?: string;
+    }>;
+  };
   NEXO_CONFIG?: {
     API_URL?: string;
   };

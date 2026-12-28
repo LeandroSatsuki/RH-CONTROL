@@ -1,4 +1,5 @@
 import { InterfaceIcon } from "../components/InterfaceIcon";
+import { ServerUpdateCard } from "../components/ServerUpdateCard";
 import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { jsPDF } from "jspdf";
 import { api, downloadApiFile, isLocalDataMode } from "../api";
@@ -2456,6 +2457,7 @@ export function SettingsPage({ token, user, initialSection = "general" }: { toke
         {companiesLoading && <div className="inline-loading">Carregando empresas...</div>}
       </div>
     </section>}
+    {section === "general" && user.role === "ADMIN" && <ServerUpdateCard key={token} token={token} />}
     {section === "general" && (generalDisabled ? scopedNotice : <form key={selectedCompany.id} onSubmit={save} className="settings-grid">
       {lockedCompany ? <SectionCard title="Escopo geral">
         <p>Jornada e encargos salvos aqui serão aplicados a todas as empresas. Nome, CNPJ e logo permanecem individuais.</p>

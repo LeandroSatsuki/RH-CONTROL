@@ -22,3 +22,8 @@ contextBridge.exposeInMainWorld("nexoCredentials", {
   save: credentials => ipcRenderer.invoke("credentials:save", credentials),
   clear: () => ipcRenderer.invoke("credentials:clear")
 });
+
+contextBridge.exposeInMainWorld("nexoServerUpdater", {
+  status: (url, token) => ipcRenderer.invoke("server-updater:status", url, token),
+  run: (url, token) => ipcRenderer.invoke("server-updater:run", url, token)
+});

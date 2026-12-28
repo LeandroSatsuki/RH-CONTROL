@@ -4,7 +4,7 @@ Sistema de controle de custos e pessoas com operação multiempresa, histórico 
 
 ## Versão de produção
 
-Esta release disponibiliza o cliente e o servidor `1.3.2`, em uma arquitetura cliente-servidor:
+Esta release disponibiliza o cliente `1.3.3` com o servidor `1.3.2`, em uma arquitetura cliente-servidor:
 
 - **Servidor principal:** FastAPI, PostgreSQL, migrations, backup e API compartilhada.
 - **Estações clientes:** aplicativo Windows Electron com frontend React.
@@ -40,14 +40,14 @@ Os artefatos finais ficam em `entregas/`:
 
 - `Nexo-Servidor-Setup-1.3.2.exe` para primeira instalação;
 - `Nexo-Servidor-Atualizador-1.3.2.exe` para servidor já instalado;
-- `Nexo-Cliente-Setup-1.3.2.exe` para instalação manual do cliente.
+- `Nexo-Cliente-Setup-1.3.3.exe` para instalação manual do cliente.
 
 ### Computador principal
 
 1. Execute `Nexo-Servidor-Setup-1.3.2.exe` como Administrador na primeira instalação.
 2. Informe uma senha para o PostgreSQL e uma senha inicial para o usuário `admin`.
 3. Aguarde a confirmação de que banco, migrations, seed, API, firewall e backup foram configurados.
-4. Execute também `Nexo-Cliente-Setup-1.3.2.exe` para usar o Nexo no computador principal.
+4. Execute também `Nexo-Cliente-Setup-1.3.3.exe` para usar o Nexo no computador principal.
 5. Clique duas vezes no atalho de diagnóstico; ele solicitará permissão de Administrador:
 
 ```text
@@ -58,7 +58,7 @@ O resultado deve mostrar `PostgreSQL 5432: True`, `API 8000: True` e `Saude da A
 
 ### Outros computadores
 
-1. Instale somente `Nexo-Cliente-Setup-1.3.2.exe`.
+1. Instale somente `Nexo-Cliente-Setup-1.3.3.exe`.
 2. Na primeira abertura, informe o endereço privado mostrado pelo diagnóstico, por exemplo `http://192.168.0.10:8000`.
 3. Entre com o usuário criado pelo Administrador.
 
@@ -97,6 +97,8 @@ Boas práticas:
 4. Não renomeie arquivos `.partial`; eles representam backups incompletos.
 
 ## Atualizações
+
+No cliente Windows que oferece **Ajustes do sistema → Geral → Servidor local**, administradores podem clicar em **Atualizar servidor** na própria máquina da API. A ação consulta as releases oficiais, só aceita um pacote de servidor mais recente com integridade verificável e abre o assistente do Windows. O backup continua obrigatório. Se a API estiver indisponível ou o cliente estiver em outra máquina, use o atualizador avulso no servidor. Agende uma janela sem lançamentos e confirme a versão da API antes de atualizar as estações.
 
 Na versão **1.3.2**, execute primeiro o `Nexo-Servidor-Atualizador-1.3.2.exe` no Windows onde a API está instalada. O assistente solicita elevação, faz backup, aplica a atualização e verifica o serviço. Não desinstale o Nexo nem o PostgreSQL. Após concluir, confira a API com `C:\Nexo\scripts\server-status.bat` e deixe os clientes atualizarem pelo aplicativo. Não há nova migração de esquema nesta versão.
 

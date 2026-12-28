@@ -2,6 +2,9 @@ const { app, BrowserWindow, dialog, ipcMain, safeStorage } = require("electron")
 const { autoUpdater } = require("electron-updater");
 const fs = require("fs");
 const path = require("path");
+const { pathToFileURL } = require("node:url");
+const { execFile } = require("node:child_process");
+const { createServerUpdater } = require("./server-update.cjs");
 
 const appName = "Nexo";
 const isDev = !app.isPackaged || Boolean(process.env.ELECTRON_START_URL);
@@ -9,6 +12,49 @@ let updateTimer = null;
 let updateReady = false;
 let checkForUpdates = null;
 let currentUpdateStatus = null;
+const installedPage = pathToFileURL(path.join(__dirname, "..", "dist", "index.html")).href;
+
+function trustedServerAction(event) {
+  const frame = event.senderFrame;
+  return !isDev && frame && frame === event.sender.mainFrame && frame.url === installedPage;
+}
+
+const serverUpdater = createServerUpdater({
+  async confirm(current, next) {
+    const { response } = await dialog.showMessageBox({
+      type: "warning",
+      title: "Atualizar servidor",
+      message: `Atualizar o servidor de ${current} para ${next}?`,
+      detail: "Avise os usuários e confirme que não há lançamentos em andamento. O atualizador fará o backup obrigatório antes de reiniciar a API. O Windows pedirá autorização de administrador.",
+      buttons: ["Cancelar", "Baixar e abrir atualizador"],
+      defaultId: 0,
+      cancelId: 0
+    });
+    return response === 1;
+  },
+  open: folder => new Promise((resolve, reject) => {
+    const powershell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const command = "$ErrorActionPreference='Stop'; $setup=Join-Path (Get-Location).Path 'Nexo-Servidor-Atualizador.exe'; $process=Start-Process -FilePath $setup -Verb RunAs -Wait -PassThru; exit $process.ExitCode";
+    execFile(powershell, ["-NoProfile", "-NonInteractive", "-Command", command], { cwd: folder, windowsHide: true }, error => {
+      if (error) reject(Error("Atualização cancelada ou interrompida. Confira a janela do atualizador e o log em C:\\Nexo\\logs\\install.log."));
+      else resolve();
+    });
+  })
+});
+
+ipcMain.handle("server-updater:status", (event, url, token) =>
+  trustedServerAction(event) ? serverUpdater.status(url, token) : null);
+ipcMain.handle("server-updater:run", async (event, url, token) => {
+  if (!trustedServerAction(event)) return { state: "error", message: "Ação indisponível neste aplicativo." };
+  try {
+    return await serverUpdater.update(url, token);
+  } catch (error) {
+    const message = error?.name === "TimeoutError" || error instanceof TypeError
+      ? "Não foi possível conectar ou baixar o pacote. Confira a rede e tente novamente."
+      : error?.message;
+    return { state: "error", message: message || "Não foi possível abrir o atualizador." };
+  }
+});
 
 function credentialsPath() {
   return path.join(app.getPath("userData"), "credentials.json");
