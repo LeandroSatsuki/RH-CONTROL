@@ -518,7 +518,7 @@ export function createDemoBenefitDistributions(employees = createDemoEmployees()
 export function createDemoMovements(employees = createDemoEmployees()): DemoMovement[] {
   const types: MovementType[] = ["admissão", "desligamento", "falta", "atestado", "afastamento", "férias", "transferência de Centro de Resultado", "alteração salarial"];
   return demoCompetencies.flatMap((competency, monthIndex) =>
-    employees.slice(monthIndex * 4, monthIndex * 4 + 10).map((employee, index) => ({
+    employees.slice(monthIndex * 4, monthIndex * 4 + 10).map((employee, index): DemoMovement => ({
       id: monthIndex * 100 + index + 1,
       company_id: employee.company_id,
       competency: competency.id,
@@ -532,7 +532,7 @@ export function createDemoMovements(employees = createDemoEmployees()): DemoMove
       result_center: employee.result_center,
       observation: "Movimentação fictícia para apresentação.",
       status: index % 4 === 0 ? "Pendente" : index % 4 === 1 ? "Conferida" : "Aplicada"
-    }))
+    })).filter(row => row.type !== "admissão")
   );
 }
 

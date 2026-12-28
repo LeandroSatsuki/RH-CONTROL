@@ -1,3 +1,4 @@
+import { EmployeeActivity } from "../components/EmployeeActivity";
 import { InterfaceIcon } from "../components/InterfaceIcon";
 import { BulkEmployees, DailyRates, ratePayload } from "../components/BulkEmployees";
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -767,7 +768,6 @@ function EmployeeDrawer({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [transitionOpen, setTransitionOpen] = useState(false);
-  const [employmentHistory, setEmploymentHistory] = useState<DemoEmployee[]>([employee]);
   const [deactivationContracts, setDeactivationContracts] = useState<DeactivationContract[] | null>(null);
   const [deactivationError, setDeactivationError] = useState("");
   const history = [...(employee.salary_history ?? [])].sort((a, b) => salaryHistoryDate(b).localeCompare(salaryHistoryDate(a)));
@@ -782,13 +782,6 @@ function EmployeeDrawer({
     ? jobTitleOptions
     : [draft.job_title, ...jobTitleOptions].filter(Boolean);
 
-  useEffect(() => {
-    let active = true;
-    api<DemoEmployee[]>(`/employees/${employee.id}/history?company_id=${employee.company_id}`, {}, token)
-      .then(items => { if (active) setEmploymentHistory(items); })
-      .catch(() => { if (active) setEmploymentHistory([employee]); });
-    return () => { active = false; };
-  }, [employee, token]);
 
   async function saveEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1020,11 +1013,10 @@ function EmployeeDrawer({
       <Info label="PIX" value={`${employee.pix_key_type}: ${employee.pix_key}`} />
       <Info label="Benefícios" value={(employee.benefits ?? []).length ? (employee.benefits ?? []).join(", ") : "Nenhum"} />
     </div>
-    <Section title="Férias" items={(employee.vacations ?? []).length ? (employee.vacations ?? []).map(item => `${item.period} - ${item.status}`) : ["Nenhuma férias cadastrada"]} />
-    <Section title="Afastamentos" items={(employee.leaves ?? []).length ? (employee.leaves ?? []).map(item => `${item.period} - ${item.reason} (${item.days} dias)`) : ["Nenhum afastamento ativo"]} />
+    {!editing && <EmployeeActivity key={employee.id + ":" + employee.company_id} employee={employee} token={token} />}
+    {!!employee.vacations?.length && <Section title="Férias" items={employee.vacations.map(item => `${item.period} - ${item.status}`)} />}
+    {!!employee.leaves?.length && <Section title="Afastamentos" items={employee.leaves.map(item => `${item.period} - ${item.reason} (${item.days} dias)`)} />}
     <Section title="Históricos Salariais" items={history.length ? history.map(item => `${date(salaryHistoryDate(item))} - ${money.format(item.amount)} (${item.reason})`) : ["Nenhum histórico salarial"]} />
-    <Section title="Histórico de vínculos" items={employmentHistory.map(item => `${item.employment_type.name} · ${date(item.admission_date)} até ${item.termination_date ? date(item.termination_date) : "atual"} · ${item.employee_code} · ${item.result_center.code}`)} />
-    <Section title="Histórico de Movimentos" items={(employee.movement_history ?? []).length ? (employee.movement_history ?? []).map(item => `${date(item.date)} - ${item.description}`) : ["Consulte Movimentações para ver o histórico operacional"]} />
   </aside></div>;
 }
 

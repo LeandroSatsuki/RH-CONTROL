@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.api.dependencies import AdminUser, CurrentUser, DbSession
@@ -768,7 +768,8 @@ def list_distributions(
 
 @router.get("/movements")
 def list_movements(
-    db: DbSession, _: CurrentUser, competency: str | None = None, company_id: int = 1
+    db: DbSession, _: CurrentUser, competency: str | None = None, company_id: int = 1,
+    employment_id: int | None = None,
 ) -> list[dict[str, Any]]:
     query = (
         select(Movement)
@@ -778,23 +779,57 @@ def list_movements(
         )
         .order_by(Movement.start_date.desc(), Movement.id.desc())
     )
-    if company_id != 0:
+    # Derive the first admission from the relationship itself. No duplicate
+    # writes on imports, date corrections or subsequent changes of modality.
+    links = select(Employment.id, func.row_number().over(
+        partition_by=Employment.employee_id,
+        order_by=(Employment.admission_date, Employment.id),
+    ).label("position"))
+    if employment_id is not None:
+        source = db.get(Employment, employment_id)
+        if not source or (company_id and source.company_id != company_id):
+            raise HTTPException(status_code=404, detail="Vínculo não encontrado")
+        company_id = source.company_id
+        links = links.where(Employment.employee_id == source.employee_id)
+    if company_id:
         query = query.where(Movement.company_id == company_id)
-    if not competency:
-        return [movement_to_dict(item) for item in db.scalars(query)]
-    _, _, start, end = parse_competency(competency)
-    from sqlalchemy import func
-    query = query.where(Movement.start_date <= end, func.coalesce(Movement.end_date, Movement.start_date) >= start)
-    settings_by_company = {item.company_id: item for item in db.scalars(select(SystemSetting))}
+        links = links.where(Employment.company_id == company_id)
+    ranked = links.subquery()
+    if employment_id is not None:
+        query = query.where(Movement.employee_id.in_(select(ranked.c.id)))
+    first = select(Employment).join(ranked, ranked.c.id == Employment.id).where(
+        ranked.c.position == 1
+    ).options(joinedload(Employment.employee), joinedload(Employment.result_center))
+    if competency:
+        _, _, start, end = parse_competency(competency)
+        query = query.where(Movement.start_date <= end, func.coalesce(Movement.end_date, Movement.start_date) >= start)
+        first = first.where(Employment.admission_date.between(start, end))
+        settings = {item.company_id: item for item in db.scalars(select(SystemSetting))}
     result = []
+    manual = set()
     for item in db.scalars(query):
         value = movement_to_dict(item)
-        days, hours = movement_share(item, start, end, settings_by_company.get(item.company_id))
-        value.update(source_competency=item.competency, competency=competency,
-                     total_days=item.days, total_hour_impact=as_float(item.hour_impact),
-                     days=days, hour_impact=as_float(hours))
+        if normalized(item.type) == "ADMISSAO":
+            manual.add((item.employee_id, item.start_date))
+        if competency:
+            days, hours = movement_share(item, start, end, settings.get(item.company_id))
+            value.update(source_competency=item.competency, competency=competency,
+                         total_days=item.days, total_hour_impact=as_float(item.hour_impact),
+                         days=days, hour_impact=as_float(hours))
         result.append(value)
-    return result
+    for link in db.scalars(first):
+        if (link.id, link.admission_date) in manual:
+            continue
+        result.append({
+            "id": -link.id, "automatic": True, "company_id": link.company_id,
+            "employee_id": link.id, "employee_name": link.employee.full_name,
+            "type": "admissão", "competency": link.admission_date.strftime("%Y-%m"),
+            "start_date": link.admission_date.isoformat(), "end_date": None,
+            "days": 0, "hour_impact": 0, "daily_hours": as_float(link.daily_hours),
+            "result_center": result_center_to_dict(link), "status": "Aplicada",
+            "observation": "Admissão registrada no cadastro do colaborador.",
+        })
+    return sorted(result, key=lambda row: (row["start_date"], row["id"]), reverse=True)
 
 
 @router.post("/movements", status_code=201)

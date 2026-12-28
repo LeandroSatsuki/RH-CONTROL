@@ -499,3 +499,11 @@ button:is(.primary,.secondary,.ghost,.danger,.compact-button) > svg { width: 15p
   .header-month { padding-inline: 7px; }
   .main > header .company-switch { min-width: 130px; padding-right: 18px; }
 }
+.employee-activity .attendance-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
+.employee-activity .month-picker { width: 184px; }
+.employee-activity .attendance-head h3 { margin: 0; }
+.attendance-head > div > strong { font-size: 21px; color: var(--accent); }
+.employee-activity small, .employee-events time { color: var(--muted); line-height: 1.5; }
+.employee-events { max-height: 260px; overflow: auto; margin-bottom: 16px; }
+.employee-events article { display: grid; grid-template-columns: minmax(85px, 28%) 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.employee-events article strong { text-transform: capitalize; }

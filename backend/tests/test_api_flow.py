@@ -155,6 +155,15 @@ def test_delete_empty_employee_and_company_with_safety_guards(
     )
     assert removable.status_code == 201
     removable_id = removable.json()["id"]
+    url = f"/api/demo/movements?employment_id={removable_id}"
+    admission, = client.get(url, headers=admin).json()
+    assert admission["automatic"] and admission["type"] == "admissão"
+    assert admission["start_date"] == "2026-08-01" and admission["hour_impact"] == 0
+    assert client.get(url + "&company_id=999", headers=admin).status_code == 404
+    assert client.patch(f"/api/employees/{removable_id}", headers=admin,
+                        json={"admission_date": "2026-07-31"}).status_code == 200
+    assert client.get(url + "&competency=2026-08", headers=admin).json() == []
+    assert client.get(url + "&competency=2026-07", headers=admin).json()[0]["start_date"] == "2026-07-31"
     assert client.request(
         "DELETE",
         f"/api/employees/{removable_id}",
@@ -627,6 +636,12 @@ def test_initial_flow_permissions_and_duplicate_cpf(client: TestClient) -> None:
         "/api/demo/movements?competency=2026-08", headers=admin
     )
     assert transition_movements.status_code == 200
+    individual = client.get(
+        f"/api/demo/movements?employment_id={current_link['id']}", headers=admin
+    ).json()
+    assert sum(row["type"] == "admissão" for row in individual) == 1
+    assert any(row["type"] == "alteração de vínculo" for row in individual)
+    assert any(row["type"] == "falta" for row in individual)
     assert any(
         item["employee_id"] == current_link["id"]
         and item["type"] == "alteração de vínculo"
@@ -749,7 +764,8 @@ def test_initial_flow_permissions_and_duplicate_cpf(client: TestClient) -> None:
     assert deleted_movement.status_code == 200
     assert deleted_movement.json() == {"deleted": True}
     assert (
-        client.get("/api/demo/movements?competency=2026-06", headers=admin).json() == []
+        all(row["type"] == "admissão" for row in
+            client.get("/api/demo/movements?competency=2026-06", headers=admin).json())
     )
 
     vacation = client.post(

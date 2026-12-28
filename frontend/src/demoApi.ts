@@ -2062,9 +2062,28 @@ export async function demoApi<T>(path: string, options: RequestInit = {}, token?
 
   if (route === "/demo/movements" && method === "GET") {
     const competency = params.get("competency");
-    return scopeMovements(state, companyId).map(item => {
+    const id = Number(params.get("employment_id"));
+    const directory = scopeEmployees(state, companyId);
+    const source = directory.find(item => item.id === id);
+    if (id && !source) throw new Error("Vínculo não encontrado");
+    const links = directory.filter(item => !source || (item.employee.id === source.employee.id && item.company_id === source.company_id));
+    const byId = new Map(links.map(item => [item.id, item]));
+    const rows = scopeMovements(state, companyId).filter(item => byId.has(item.employee_id));
+    const seen = new Set<number>();
+    for (const link of links.sort((a, b) => a.admission_date.localeCompare(b.admission_date) || a.id - b.id)) {
+      if (seen.has(link.employee.id)) continue;
+      seen.add(link.employee.id);
+      if (rows.some(item => item.type === "admissão" && item.employee_id === link.id && item.start_date === link.admission_date)) continue;
+      rows.push({
+        id: -link.id, automatic: true, company_id: link.company_id, employee_id: link.id,
+        employee_name: link.employee.full_name, type: "admissão", competency: link.admission_date.slice(0, 7),
+        start_date: link.admission_date, end_date: null, days: 0, hour_impact: 0, result_center: link.result_center,
+        observation: "Admissão registrada no cadastro do colaborador.", status: "Aplicada"
+      });
+    }
+    return rows.sort((a, b) => b.start_date.localeCompare(a.start_date) || b.id - a.id).map(item => {
       const value = competency ? movementInMonth(item, competency, getCompany(state, item.company_id).settings) : item;
-      return value ? { ...value, daily_hours: Number(state.employees.find(e => e.id === item.employee_id)?.daily_hours ?? 8.8) } : null;
+      return value ? { ...value, daily_hours: Number(byId.get(item.employee_id)?.daily_hours ?? 8.8) } : null;
     }).filter(Boolean) as T;
   }
   if (route === "/demo/movement-preview" && method === "POST") {

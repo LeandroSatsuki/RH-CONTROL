@@ -53,6 +53,7 @@ export interface DemoAppUser {
 }
 
 export interface DemoMovement {
+  automatic?: boolean;
   source_competency?: string;
   total_days?: number;
   total_hour_impact?: number;

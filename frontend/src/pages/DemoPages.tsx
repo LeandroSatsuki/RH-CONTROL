@@ -937,7 +937,7 @@ function MovementDrawer({ item, token, user, onClose, onSaved, onDeleted }: { it
       <Summary label="Status" value={item.status} />
       <Summary label="Observação" value={item.observation} />
     </div>
-    {user.role === "ADMIN" ? <form className="panel form-grid compact" onSubmit={submit} onChange={updatePeriod}>
+    {item.automatic ? <p className="note">Para corrigir a admissão, altere a data no cadastro do colaborador.</p> : user.role === "ADMIN" ? <form className="panel form-grid compact" onSubmit={submit} onChange={updatePeriod}>
       <CompetencyPicker name="competency" label="Competência de origem" value={originMonth} onChange={setOriginMonth} unrestricted />
       <label>Tipo<select name="type" defaultValue={item.type} required>{movementTypes.map(option => <option key={option} value={option}>{option}</option>)}</select></label>
       <label>Início / último dia trabalhado<DateInput name="start_date" defaultValue={item.start_date} required /></label>
@@ -1048,7 +1048,7 @@ function MovementCreateModal({
         setCenter(saved.center ?? "");
         setEmployeeId(saved.employeeId ?? "");
         selectedPersonId.current = employees.find(item => item.id === Number(saved.employeeId))?.employee.id ?? null;
-        setMovementType(saved.movementType ?? "falta");
+        setMovementType(saved.movementType === "admissão" ? "" : saved.movementType ?? "falta");
         setStartDate(saved.startDate ?? new Date().toISOString().slice(0, 10));
         setEndDate(saved.endDate ?? "");
         setDays(Math.max(Number(saved.days ?? 1), saved.movementType === "desligamento" ? 0 : 1));
@@ -1155,7 +1155,8 @@ function MovementCreateModal({
             </select></label>
             {basicsSelected && !loadingEmployees && !eligibleEmployees.length && <p className="note span-2">Nenhum colaborador possuía este vínculo na data informada.</p>}
             <label>Tipo<select value={movementType} onChange={event => setMovementType(event.target.value)} disabled={!basicsSelected} required>
-              {movementTypes.map(option => <option key={option} value={option}>{option}</option>)}
+              <option value="">Selecione o tipo</option>
+              {movementTypes.filter(option => option !== "admissão").map(option => <option key={option} value={option}>{option}</option>)}
             </select></label>
             <label>Competência<input value={monthLabel(competency)} readOnly disabled={!basicsSelected} /></label>
             <label>{movementType === "desligamento" ? "Último dia trabalhado" : "Início"}<DateInput value={startDate} onChange={event => setStartDate(event.target.value)} disabled={!basicsSelected} required /><small>A modalidade e o CR válidos nesta data serão usados.</small></label>

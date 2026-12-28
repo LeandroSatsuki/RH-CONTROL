@@ -279,6 +279,10 @@ describe("modo local multiempresa", () => {
       })
     }, adminToken);
     expect(historicalMovement.employee_id).toBe(employee.id);
+    const movements = await demoApi<any[]>(`/demo/movements?company_id=1&employment_id=${transitioned.id}`, {}, adminToken);
+    expect(movements.filter(item => item.type === "admissão")).toHaveLength(1);
+    expect(movements.some(item => item.id === historicalMovement.id)).toBe(true);
+    expect(movements.every(item => [employee.id, transitioned.id].includes(item.employee_id))).toBe(true);
     const payroll = await demoApi<any[]>("/demo/payroll?company_id=1&competency=2026-08", {}, adminToken);
     const personRows = payroll.filter(item => item.person_id === employee.employee.id);
     expect(personRows).toHaveLength(2);
